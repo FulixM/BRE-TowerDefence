@@ -33,21 +33,50 @@ internal object Waves {
         Assault("Last stand", 23, 6, listOf(ARMORED, FAST, NORMAL, SHIELDED, PLATED, REGENERATING, VANGUARD)),
     )
 
+    private val mapAssaults = mapOf(
+        BattleMap.EMBER_RIDGE to mapOf(
+            8 to Assault("Cinder pairs", 36, 11, listOf(FAST, REGENERATING)),
+            12 to Assault("Ridge convoy", 28, 5, listOf(ARMORED, FAST, ARMORED, PLATED, FAST, NORMAL)),
+            16 to Assault("Ash surge", 25, 4, listOf(REGENERATING, FAST, FAST, PLATED, NORMAL, REGENERATING, ARMORED, SHIELDED, FAST)),
+            20 to Assault("Furnace line", 25, 6, listOf(ARMORED, PLATED, REGENERATING, FAST, REGENERATING, SHIELDED, VANGUARD)),
+        ),
+        BattleMap.SALT_CAUSEWAY to mapOf(
+            8 to Assault("Salt runners", 33, 11, listOf(FAST, NORMAL)),
+            12 to Assault("Crossing rush", 25, 5, listOf(FAST, FAST, PLATED, FAST, ARMORED, NORMAL)),
+            16 to Assault("Whiteout", 23, 4, listOf(SHIELDED, FAST, FAST, PLATED, NORMAL, FAST, REGENERATING, SHIELDED, VANGUARD)),
+            20 to Assault("Storm crossing", 23, 6, listOf(FAST, FAST, SHIELDED, FAST, PLATED, ARMORED, VANGUARD)),
+        ),
+        BattleMap.GLASS_FORK to mapOf(
+            8 to Assault("Shield pairs", 39, 11, listOf(SHIELDED, NORMAL)),
+            12 to Assault("Prism escort", 28, 5, listOf(SHIELDED, SHIELDED, FAST, PLATED, ARMORED, NORMAL)),
+            16 to Assault("Mirrored column", 26, 4, listOf(SHIELDED, REGENERATING, SHIELDED, FAST, ARMORED, PLATED, FAST, SHIELDED, VANGUARD)),
+            20 to Assault("Prism guard", 25, 6, listOf(SHIELDED, SHIELDED, PLATED, FAST, ARMORED, REGENERATING, VANGUARD)),
+        ),
+        BattleMap.IRON_BASIN to mapOf(
+            8 to Assault("Iron pairs", 43, 11, listOf(PLATED, FAST)),
+            12 to Assault("Foundry column", 30, 5, listOf(ARMORED, PLATED, ARMORED, NORMAL, ARMORED, FAST)),
+            16 to Assault("Heavy convoy", 28, 4, listOf(ARMORED, PLATED, SHIELDED, REGENERATING, ARMORED, VANGUARD, PLATED, FAST, NORMAL)),
+            20 to Assault("Iron vanguard", 27, 6, listOf(ARMORED, PLATED, VANGUARD, FAST, ARMORED, SHIELDED, VANGUARD)),
+        ),
+    )
+
     val total: Int = OPENING_WAVES + lateWaves.size
 
     private fun assault(wave: Int): Assault? = lateWaves.getOrNull(wave - OPENING_WAVES - 1)
 
-    fun name(wave: Int): String? = assault(wave)?.name
+    fun name(wave: Int, map: BattleMap? = null): String? = (mapAssaults[map]?.get(wave) ?: assault(wave))?.name
 
     fun enemyCount(wave: Int): Int = assault(wave)?.let { it.groups * it.squad.size } ?: (8 + (wave - 1) * 2)
 
     fun intervalTicks(wave: Int): Long = assault(wave)?.intervalTicks ?:
         ((0.85 - (wave - 1) * 0.045).coerceAtLeast(0.45) * GameSimulation.UPS).roundToInt().toLong()
 
-    fun plan(wave: Int, seed: Int?): WavePlan {
+    fun plan(wave: Int, seed: Int?, map: BattleMap? = null): WavePlan {
         val random = seed?.let { Random(it.toLong() + wave * 1009L) }
-        val enemies = List(enemyCount(wave)) { enemyType(wave, it) }
-        val interval = intervalTicks(wave)
+        val signature = mapAssaults[map]?.get(wave)
+        val enemies = if (signature == null) List(enemyCount(wave)) { enemyType(wave, it) }
+            else List(signature.groups * signature.squad.size) { signature.squad[it % signature.squad.size] }
+        val interval = signature?.intervalTicks ?: intervalTicks(wave)
         val ordered = if (random == null) enemies else enemies.shuffled(random)
         val intervals = List(enemies.size) { interval + (random?.nextInt(-4, 5) ?: 0) }
         val commanderSlots = when (wave) {
@@ -105,7 +134,7 @@ enum class MissionMode(val title: String) {
 
     internal fun plan(map: BattleMap, wave: Int, seed: Int?): WavePlan {
         if (this == QUICK) return quickWaves[wave - 1].plan
-        val plan = Waves.plan(wave, seed)
+        val plan = Waves.plan(wave, seed, map.takeIf { this == CAMPAIGN })
         // Interleave the rear guard so both routes are active before the main column passes.
         return when {
             !frontlineSwitch(map, wave) -> plan
@@ -118,7 +147,7 @@ enum class MissionMode(val title: String) {
         when (this) {
             QUICK -> quickWaves.getOrNull(wave - 1)?.name
             FRONTLINE -> if (frontlineSwitch(map, wave)) "Front shift" else Waves.name(wave)
-            CAMPAIGN -> Waves.name(wave)
+            CAMPAIGN -> Waves.name(wave, map)
         }
 
     internal fun healthMultiplier(wave: Int): Double =

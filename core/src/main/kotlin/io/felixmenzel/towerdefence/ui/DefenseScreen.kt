@@ -81,8 +81,10 @@ class DefenseScreen(
     private var missionSetup = false
     private var workshopOpen = false
     private var workshopMessage = ""
+    private var workshopMapPage = 0
     private var missionLaunchConfirmation = false
     private var pendingMap = simulation.battleMap
+    private var pendingMapPage = 0
     private var pendingDifficulty = simulation.difficulty
     private var pendingSeed = simulation.seed
     private var pendingElevatedTerrain = simulation.elevatedTerrain
@@ -465,6 +467,7 @@ class DefenseScreen(
 
     private fun openMissionSetup() {
         pendingMap = simulation.battleMap
+        pendingMapPage = campaignMapPage(pendingMap)
         pendingDifficulty = simulation.difficulty
         pendingSeed = simulation.seed
         pendingElevatedTerrain = simulation.elevatedTerrain
@@ -479,6 +482,9 @@ class DefenseScreen(
         restartConfirmation = false
         loop.reset()
     }
+
+    private fun campaignMapPage(map: BattleMap): Int =
+        BattleMap.campaignMaps.indexOf(map).coerceAtLeast(0) / MAPS_PER_PAGE
 
     private fun closeMissionSetup() {
         missionSetup = false
@@ -515,6 +521,7 @@ class DefenseScreen(
         }
         pendingMode = MissionMode.CAMPAIGN
         pendingMap = challenge.map
+        pendingMapPage = campaignMapPage(pendingMap)
         pendingDifficulty = challenge.difficulty
         pendingSeed = challenge.seed
         pendingElevatedTerrain = challenge.elevatedTerrain
@@ -532,6 +539,7 @@ class DefenseScreen(
         pendingMode = if (pendingMode == MissionMode.QUICK) MissionMode.CAMPAIGN else MissionMode.QUICK
         if (pendingMode == MissionMode.QUICK) {
             pendingMap = BattleMap.CORRIDOR
+            pendingMapPage = 0
             pendingSeed = null
         }
     }
@@ -543,6 +551,7 @@ class DefenseScreen(
         } else {
             pendingMode = MissionMode.FRONTLINE
             pendingMap = BattleMap.TWIN_LOCKS
+            pendingMapPage = 0
             pendingSeed = null
         }
     }
@@ -691,8 +700,9 @@ class DefenseScreen(
                 }
             }
         } else if (hasSwitch) {
-            val lock = if (simulation.useUpperRoute) "Upper" else "Lower"
-            button("$lock lock [V]", 761f, 20f, 114f, 43f, preparing, CYAN, scale = 0.78f) {
+            val direction = if (simulation.useUpperRoute) "Upper" else "Lower"
+            val routeName = if (simulation.battleMap == BattleMap.TWIN_LOCKS) "lock" else "route"
+            button("$direction $routeName [V]", 761f, 20f, 114f, 43f, preparing, CYAN, scale = 0.78f) {
                 report(simulation.switchRoute())
             }
         }
@@ -760,7 +770,8 @@ class DefenseScreen(
 
     private fun HudCanvas.drawModal() {
         if (workshopOpen) {
-            drawWorkshop(profile.research, workshopMessage,
+            drawWorkshop(profile.research, workshopMessage, workshopMapPage,
+                selectMapPage = { workshopMapPage = it },
                 buy = ::buyResearch,
                 reset = { updateResearch(profile.research.resetUpgrades(), "Research points refunded.") },
                 back = { workshopOpen = false },
@@ -781,11 +792,12 @@ class DefenseScreen(
         }
         if (missionSetup && !missionLaunchConfirmation) {
             drawMissionSetup(
-                pendingMap, pendingDifficulty, pendingSeed, pendingMode,
+                pendingMap, pendingDifficulty, pendingSeed, pendingMode, pendingMapPage,
                 pendingModule, profile.rank, pendingRailModule, profile.relayHunterUnlocked, profile.research,
                 if (pendingMode == MissionMode.QUICK) records.quickBest(pendingDifficulty) else pendingChallenge()?.let(records::best),
                 setupFeedback, setupError,
                 selectMap = { if (pendingMode.supports(it, pendingSeed)) pendingMap = it },
+                selectMapPage = { pendingMapPage = it },
                 selectDifficulty = { pendingDifficulty = it },
                 toggleRemix = {
                     if (pendingMode == MissionMode.CAMPAIGN) {
@@ -812,6 +824,7 @@ class DefenseScreen(
                 },
                 openWorkshop = {
                     workshopMessage = ""
+                    workshopMapPage = pendingMapPage
                     workshopOpen = true
                 },
                 copyCode = ::copyChallenge,

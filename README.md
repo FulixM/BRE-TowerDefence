@@ -18,13 +18,24 @@ On Windows use `gradlew.bat lwjgl3:run`. Build a runnable desktop JAR with `./gr
 
 Use **Mission** to choose a route and difficulty. The mission screen previews the route, starting resources and enemy health. Place towers on free ground beside the route. Select a tower to see its stats, preview its next upgrade, change its target priority or sell it.
 
+### Campaign maps
+
+The campaign offers eight maps with 20 waves each. The arrows above the difficulty row open the second page in Mission Setup. Each map below has a signature assault in waves 8, 12, 16 and 20 in both Classic and Remix.
+
+| Map | Route and pressure |
+| --- | --- |
+| Ember Ridge | A long series of ridge turns. Keep regenerating squads under fire across multiple bends. |
+| Salt Causeway | A short, exposed crossing. Fast formations reward opening coverage and slows. |
+| Glass Fork | Two similarly long routes around a plateau. Choose where to intercept shield-heavy squads. |
+| Iron Basin | A direct lower lane and a longer upper detour. Plan overlapping fire to break armored convoys. |
+
 **Crosswind Pass** adds two diagonal ramps with space to build between the lanes. The **Sunder** tower strips shields quickly. **Vanguards** in the final waves carry shields and armor, so pairing Sunder with Rail covers both defenses.
 
 **Twin Locks** adds two tight turns in the middle of the route. The **Tremor** tower (`0`) slows groups around an impact and unlocks at field rank 2. Finished missions award profile XP for cleared waves, plus a victory bonus. The profile saves locally and carries over between missions.
 
 Choose **Remix** in mission setup to vary enemy order, spawn spacing and the position and size of the hills. Reroll for a new seed, or retry a mission to keep its seed and timings. **Copy code** shares the map, difficulty and seed. **Paste Remix code** loads those settings from the clipboard. The mission setup shows the local best for that code by waves cleared, then lives and kills. New Remix codes start with `BRE3`. The game also accepts older `BRE1` and `BRE2` codes under their original placement rules and stores their scores separately.
 
-On **Twin Locks**, press **V** between waves to switch paths. Both routes remain reserved for enemies, and purple markers show the first recorded echo impact positions. At field rank 3, choose a **Tremor** module in mission setup. Wide covers a larger area with a weaker slow. Focused covers a smaller area with a stronger slow. The chosen module applies to the whole mission, including recorded echoes.
+On **Twin Locks**, **Glass Fork** and **Iron Basin**, press **V** between Classic or Remix waves to switch paths. Both routes remain reserved for enemies, and purple markers show the first recorded echo impact positions. At field rank 3, choose a **Tremor** module in mission setup. Wide covers a larger area with a weaker slow. Focused covers a smaller area with a stronger slow. The chosen module applies to the whole mission, including recorded echoes.
 
 Start each wave when ready. The bottom bar previews the next wave, and the enemy guide explains when each enemy type appears and how to counter it. Survive 20 waves to win. The five new late waves include command patrols and a final mixed assault.
 

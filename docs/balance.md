@@ -33,6 +33,24 @@ The two entries give a forward tower coverage on one approach. The shared lane g
 
 In `ConfluenceTest`, the same wave 3 checkpoint starts the two versions of wave 4. With the Pulse held in place, one enemy reaches the core. After relocation, the Pulse hits eight distinct enemies on the new approach and its echo hits one of the two rear guards before the merge. The relocated defense has no leaks in this probe.
 
+## Expanded Classic campaign
+
+The reference defenses buy towers and upgrades with earned gold. Each route
+was played from wave 1 through wave 20 with the new signature assaults.
+
+| Map and route | Normal lives | Veteran lives |
+| --- | ---: | ---: |
+| Ember Ridge | 20/20 | 12/12 |
+| Salt Causeway | 20/20 | 4/12 |
+| Glass Fork, lower | 20/20 | 3/12 |
+| Glass Fork, upper | 20/20 | 6/12 |
+| Iron Basin, lower | 20/20 | 10/12 |
+| Iron Basin, upper | 20/20 | 12/12 |
+
+On Salt Causeway, Pulse and Frost buy time on the approach and a second line
+covers the final ramp. The Iron Basin lower route calls for early upgrades at
+the exit of the shortcut and reinforcements near the core from wave 15.
+
 ## Crosswind Pass and Vanguard
 
 Crosswind Pass trades long right-angle bends for two diagonal ramps. The reference plan covers the entry before investing near the middle lane. On Veteran it survives the full campaign with seven lives without echo assistance.

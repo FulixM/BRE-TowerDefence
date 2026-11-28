@@ -20,11 +20,14 @@ import io.felixmenzel.towerdefence.ui.HudPalette.OVERLAY
 import io.felixmenzel.towerdefence.ui.HudPalette.RED
 import io.felixmenzel.towerdefence.ui.HudPalette.WHITE
 
+internal const val MAPS_PER_PAGE = 4
+
 internal fun HudCanvas.drawMissionSetup(
     pendingMap: BattleMap,
     pendingDifficulty: Difficulty,
     pendingSeed: Int?,
     mode: MissionMode,
+    mapPage: Int,
     module: TremorModule,
     rank: Int,
     railModule: RailModule,
@@ -34,6 +37,7 @@ internal fun HudCanvas.drawMissionSetup(
     feedback: String,
     feedbackError: Boolean,
     selectMap: (BattleMap) -> Unit,
+    selectMapPage: (Int) -> Unit,
     selectDifficulty: (Difficulty) -> Unit,
     toggleRemix: () -> Unit,
     reroll: () -> Unit,
@@ -52,13 +56,18 @@ internal fun HudCanvas.drawMissionSetup(
     text("MISSION SETUP", 182f, 559f, 1.65f, WHITE)
     button("Workshop / ${research.available} RP", 610f, 530f, 192f, 37f, scale = 0.82f, accent = CYAN,
         action = openWorkshop)
-    text("${mode.title} / ${mode.waveCount(pendingMap)} waves", 182f, 524f, 0.9f, MUTED, 380f)
+    text("${mode.title} / ${mode.waveCount(pendingMap)} waves / ${pendingMap.title}",
+        182f, 524f, 0.9f, MUTED, 410f)
     button(if (mode == MissionMode.FRONTLINE) "Switch to Campaign" else "Shifting Front",
         610f, 496f, 192f, 28f, accent = CYAN, scale = 0.76f, action = toggleFrontline)
-    val maps = if (mode == MissionMode.FRONTLINE) BattleMap.entries.filter { mode.supports(it, pendingSeed) }
-        else BattleMap.campaignMaps
+    val maps = when (mode) {
+        MissionMode.FRONTLINE -> BattleMap.entries.filter { mode.supports(it, pendingSeed) }
+        MissionMode.CAMPAIGN -> BattleMap.campaignMaps.drop(mapPage * MAPS_PER_PAGE).take(MAPS_PER_PAGE)
+        MissionMode.QUICK -> BattleMap.campaignMaps.take(MAPS_PER_PAGE)
+    }
+    val cardColumns = if (mode == MissionMode.FRONTLINE) maps.size else MAPS_PER_PAGE
     val mapGap = 12f
-    val mapWidth = (636f - mapGap * (maps.size - 1)) / maps.size
+    val mapWidth = (636f - mapGap * (cardColumns - 1)) / cardColumns
     for ((index, map) in maps.withIndex()) {
         val x = 182f + index * (mapWidth + mapGap)
         rect(x, 345f, mapWidth, 145f, BACKGROUND)
@@ -76,6 +85,17 @@ internal fun HudCanvas.drawMissionSetup(
         }
         map.alternatePath?.let { previewRoute(it, MUTED) }
         previewRoute(map.path, routeColor)
+    }
+    if (mode == MissionMode.CAMPAIGN) {
+        drawMapPageControls(mapPage, 638f, 307f, selectMapPage)
+        val briefing = when (pendingMap) {
+            BattleMap.EMBER_RIDGE -> "Cover multiple bends from the ridges."
+            BattleMap.SALT_CAUSEWAY -> "Build for reach along the exposed crossing."
+            BattleMap.GLASS_FORK -> "Switch branches between waves."
+            BattleMap.IRON_BASIN -> "Choose a shortcut or a long detour."
+            else -> null
+        }
+        if (pendingMap in maps && briefing != null) text(briefing, 304f, 320f, 0.75f, MUTED, 318f)
     }
     text("DIFFICULTY", 182f, 320f, 0.95f, WHITE)
     for ((index, difficulty) in Difficulty.entries.withIndex()) {
@@ -124,4 +144,12 @@ internal fun HudCanvas.drawMissionSetup(
     } else {
         text("Rail workshop: defeat the Marshal on The Corridor to unlock Relay Hunter.", 182f, 72f, 0.77f, MUTED, 636f)
     }
+}
+
+internal fun HudCanvas.drawMapPageControls(page: Int, x: Float, y: Float, selectPage: (Int) -> Unit) {
+    val lastPage = BattleMap.campaignMaps.lastIndex / MAPS_PER_PAGE
+    if (lastPage == 0) return
+    button("Prev", x, y, 46f, 28f, enabled = page > 0, scale = 0.72f) { selectPage(page - 1) }
+    text("Maps ${page + 1}/${lastPage + 1}", x + 56f, y + 19f, 0.72f, MUTED)
+    button("Next", x + 132f, y, 46f, 28f, enabled = page < lastPage, scale = 0.72f) { selectPage(page + 1) }
 }

@@ -36,19 +36,33 @@ class CampaignResearchTest {
         var progress = ResearchProgress()
         assertNull(progress.buy(ResearchTrack.FIREPOWER))
         for (map in BattleMap.campaignMaps) progress = progress.afterMission(won(map, Difficulty.VETERAN))
-        assertEquals(48, progress.earned)
+        val totalPoints = BattleMap.campaignMaps.size * Difficulty.entries.size *
+            (Waves.total / ResearchProgress.WAVES_PER_POINT)
+        assertEquals(totalPoints, progress.earned)
         for (track in ResearchTrack.entries) repeat(ResearchLoadout.MAX_LEVEL) {
             progress = assertNotNull(progress.buy(track))
         }
-        assertEquals(0, progress.available)
+        assertEquals(totalPoints - 48, progress.available)
         assertNull(progress.buy(ResearchTrack.SUPPLY))
         val restored = ResearchProgress.decode(progress.encode())
         assertEquals(progress, restored)
         val refunded = restored.resetUpgrades()
-        assertEquals(48, refunded.available)
+        assertEquals(totalPoints, refunded.available)
         assertEquals(20, refunded.best(BattleMap.TWIN_LOCKS, Difficulty.VETERAN))
         assertEquals(ResearchLoadout.EMPTY, refunded.loadout)
         assertEquals(ResearchProgress(), ResearchProgress.decode("1|C:0:0:0|5,0,0,0"))
+    }
+
+    @Test
+    fun `legacy mastery keeps earned points and starts the new maps at zero`() {
+        val restored = ResearchProgress.decode("1|C:20:15:0,S:5:0:0,X:0:0:0,T:0:0:0|1,0,0,0")
+        assertEquals(8, restored.earned)
+        assertEquals(20, restored.best(BattleMap.CORRIDOR, Difficulty.RELAXED))
+        assertEquals(0, restored.best(BattleMap.EMBER_RIDGE, Difficulty.RELAXED))
+        val advanced = restored.afterMission(won(BattleMap.EMBER_RIDGE, Difficulty.NORMAL))
+        assertEquals(16, advanced.earned)
+        assertEquals(20, advanced.best(BattleMap.EMBER_RIDGE, Difficulty.NORMAL))
+        assertEquals(advanced, ResearchProgress.decode(advanced.encode()))
     }
 
     @Test
