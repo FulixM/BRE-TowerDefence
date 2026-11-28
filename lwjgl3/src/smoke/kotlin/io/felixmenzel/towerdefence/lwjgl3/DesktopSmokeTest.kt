@@ -493,13 +493,24 @@ object DesktopSmokeTest {
                     writeScreenshot("-damage-panel")
                     click(1110f, 629f)
                     check(!privateField<Boolean>(screen, "damageOpen"))
+                    key(Input.Keys.E)
+                    key(Input.Keys.SPACE)
+                    while (simulation.state == GameState.RUNNING) simulation.update()
+                    check(simulation.wave == 2 && simulation.hasRearGuard && simulation.useUpperRoute)
+                    check(simulation.canChooseEchoDelay)
+                }
+                330 -> {
+                    val firstShot = checkNotNull(simulation.echoPreviewTicks)
                     click(605f, 136f)
-                    check(simulation.echoDelayed)
+                    check(simulation.echoDelayed && simulation.echoPreviewTicks == firstShot + 3 * GameSimulation.UPS)
                     click(790f, 136f)
                     check(privateField<Boolean>(screen, "movePending"))
                     click(275f, 365f + DefenseScreen.BOARD_Y)
                     check(!simulation.canMoveTower)
                     check(simulation.towerAt(275.0, 365.0) != null)
+                }
+                331 -> {
+                    writeScreenshot("-front-shift")
                     screenshotWritten = true
                     println("Desktop smoke passed: controls, rendering, mission settings, checkpoints, damage panel and Shifting Front.")
                     Gdx.app.exit()

@@ -665,13 +665,16 @@ class DefenseScreen(
         }
         if (simulation.mode == MissionMode.FRONTLINE) {
             val lock = if (simulation.useUpperRoute) "Upper" else "Lower"
-            val route = if (simulation.hasRearGuard) "$lock + rear guard" else "$lock lock"
-            text(route, 761f, 48f, 0.76f, CYAN, 115f)
+            text("Main: $lock", 761f, 48f, 0.76f, CYAN, 115f)
+            if (simulation.hasRearGuard) {
+                val oldLock = if (simulation.useUpperRoute) "Lower" else "Upper"
+                text("Rear guard: $oldLock", 761f, 28f, 0.70f, ORANGE, 125f)
+            }
             if (preparing) {
                 val echoTime = simulation.echoPreviewTicks
                 if (echoTime != null) {
                     val seconds = "%.1f".format(java.util.Locale.ROOT, echoTime.toDouble() / GameSimulation.UPS)
-                    button("Echo at ${seconds}s / ${if (simulation.echoDelayed) "+3s" else "original"}",
+                    button("First shot +${seconds}s / ${if (simulation.echoDelayed) "+3s" else "original"}",
                         520f, 122f, 173f, 27f, enabled = simulation.canChooseEchoDelay, accent = ECHO, scale = 0.72f) {
                         report(simulation.toggleEchoDelay())
                     }

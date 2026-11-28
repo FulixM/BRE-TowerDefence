@@ -103,8 +103,17 @@ enum class MissionMode(val title: String) {
 
     fun startingGold(difficulty: Difficulty): Int = if (this == CAMPAIGN) difficulty.startingGold else 330
 
-    internal fun plan(wave: Int, seed: Int?): WavePlan =
-        if (this == QUICK) quickWaves[wave - 1].plan else Waves.plan(wave, seed)
+    internal fun plan(wave: Int, seed: Int?): WavePlan {
+        if (this == QUICK) return quickWaves[wave - 1].plan
+        val plan = Waves.plan(wave, seed)
+        // Interleave the rear guard so both routes are active before the main column passes.
+        return when {
+            this != FRONTLINE -> plan
+            wave == 3 -> plan.withRearGuard(listOf(4, 8))
+            wave == 6 -> plan.withRearGuard(listOf(5, 9))
+            else -> plan
+        }
+    }
 
     internal fun waveName(wave: Int): String? =
         when (this) {
@@ -146,7 +155,18 @@ internal data class WavePlan(
     val intervals: List<Long>,
     val commanderSlots: List<Int> = emptyList(),
     val marshalFormation: Boolean = false,
+    val rearGuardSlots: List<Int> = emptyList(),
 ) {
+    fun withRearGuard(slots: List<Int>): WavePlan {
+        val reordered = enemies.toMutableList()
+        for ((index, slot) in slots.withIndex()) {
+            val source = enemies.size - slots.size + index
+            reordered[source] = reordered[slot]
+            reordered[slot] = enemies[source]
+        }
+        return copy(enemies = reordered, rearGuardSlots = slots)
+    }
+
     fun withMarshal(): WavePlan {
         val formation = enemies.toMutableList()
         val reserved = Marshal.relaySlots.first..Marshal.SLOT

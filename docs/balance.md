@@ -10,6 +10,18 @@ For current values, see [Tower.kt](../core/src/main/kotlin/io/felixmenzel/towerd
 
 The reference plans use public commands and earned gold. They build in a fixed order between waves, then upgrade in construction order. The short Switchback probe stops after four towers and continues buying upgrades. Each wave has a simulated timeout.
 
+## Shifting Front on Twin Locks
+
+Two rear guards use the previous route in each shift. They spawn 5th and 9th in wave 3, then 6th and 10th in wave 6. The total enemy roster and spawn cadence stay the same.
+
+| Normal difficulty and recorded tower | Rear guards hit at original timing | Rear guards hit with +3s |
+| --- | ---: | ---: |
+| Wave 3, Rapid | 2 | 0 |
+| Wave 3, Rail | 0 | 2 |
+| Wave 6, Rapid | 1 | 2 |
+
+These are fixed build orders in `FrontlineTest` using earned gold. With the delayed Rail in wave 3 and delayed Rapid in wave 6, the relocated tower hits more distinct enemies on the new main route and the defense takes no leaks.
+
 ## Crosswind Pass and Vanguard
 
 Crosswind Pass trades long right-angle bends for two diagonal ramps. The reference plan covers the entry before investing near the middle lane. On Veteran it survives the full campaign with seven lives without echo assistance.

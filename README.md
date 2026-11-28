@@ -103,4 +103,4 @@ See [AGENTS.md](AGENTS.md) for entry points, [game-design.md](docs/game-design.m
 
 ### Shifting Front prototype
 
-Open **Mission → Shifting Front / 8 waves** to play Twin Locks. The main route changes in waves 3 and 6, and two enemy stragglers still use the prior route. Between waves, select a tower and use **Move tower (1)** to relocate it once per mission. Its recorded echo stays at the original position. After recording an echo, you may commit one **+3s** playback delay per mission.
+Open **Mission → Shifting Front / 8 waves** to play Twin Locks. Before waves 3 and 6, cyan marks the new main route and amber marks the old route. Two rear guards spawn on the amber route during the main attack. The violet marker shows the recorded echo’s origin, and the echo button shows when its first shot fires after wave start. Between waves, select a tower and use **Move tower (1)** to relocate it once per mission. Its recorded echo stays at the original position. After recording an echo, you may commit one **+3s** playback delay per mission.
