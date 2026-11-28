@@ -56,7 +56,7 @@ class BalanceSimulationTest {
 
     @Test
     fun `all maps are winnable on every difficulty with a budget legal mixed defense`() {
-        for (battleMap in BattleMap.entries) {
+        for (battleMap in BattleMap.campaignMaps) {
             for (difficulty in Difficulty.entries) {
                 val game = playCampaign(GameSimulation(battleMap, difficulty)) {
                     val plan = if (battleMap == BattleMap.CORRIDOR) buildPlan.toMutableList().apply {
@@ -123,7 +123,7 @@ class BalanceSimulationTest {
 
     @Test
     fun `an undefended base loses on every mission option`() {
-        for (battleMap in BattleMap.entries) {
+        for (battleMap in BattleMap.campaignMaps) {
             for (difficulty in Difficulty.entries) {
                 val game = playCampaign(GameSimulation(battleMap, difficulty)) { }
 
@@ -249,6 +249,7 @@ class BalanceSimulationTest {
         BattleMap.SWITCHBACK -> switchbackPlan
         BattleMap.CROSSWIND -> crosswindPlan
         BattleMap.TWIN_LOCKS -> twinLocksPlan
+        BattleMap.CONFLUENCE -> error("Confluence is a Shifting Front map")
     }
 
     private data class Placement(val type: TowerType, val x: Double, val y: Double)
@@ -306,6 +307,7 @@ class BalanceSimulationTest {
             Placement(TowerType.RAIL, 850.0, 385.0),
             Placement(TowerType.CANNON, 775.0, 505.0),
         )
+        BattleMap.CONFLUENCE -> error("Confluence is a Shifting Front map")
     }
 
     private val crosswindPlan = listOf(

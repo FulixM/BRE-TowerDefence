@@ -101,6 +101,15 @@ The desktop smoke test needs a display. On headless Linux, prefix the command wi
 See [AGENTS.md](AGENTS.md) for entry points, [game-design.md](docs/game-design.md) for design decisions, [balance.md](docs/balance.md) for campaign probes, and [verification.md](docs/verification.md) for first-mission verification.
 
 
-### Shifting Front prototype
+### Shifting Front
 
-Open **Mission → Shifting Front / 8 waves** to play Twin Locks. Before waves 3 and 6, cyan marks the new main route and amber marks the old route. Two rear guards spawn on the amber route during the main attack. The violet marker shows the recorded echo’s origin, and the echo button shows when its first shot fires after wave start. Between waves, select a tower and use **Move tower (1)** to relocate it once per mission. Its recorded echo stays at the original position. After recording an echo, you may commit one **+3s** playback delay per mission.
+Open **Mission → Shifting Front** and choose a map.
+
+| Map | Waves | Front changes |
+| --- | ---: | --- |
+| Twin Locks | 8 | Waves 3 and 6 |
+| Confluence | 6 | Wave 4 |
+
+Confluence has two separate entries leading to one shared lane. Build near the junction to cover both approaches, or put a tower up front and record it in wave 3. Use **Move tower (1)** before wave 4 to cover the new approach while the echo fires from the old position.
+
+Before each shift, cyan marks the new main route and amber marks the route used by two rear guards. The violet marker shows the echo’s origin. The echo button shows the time of the first shot after wave start. You can move one tower and use one **+3s** echo delay per mission.

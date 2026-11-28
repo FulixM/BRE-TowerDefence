@@ -2,6 +2,13 @@ package io.felixmenzel.towerdefence.simulation
 
 import java.util.Collections
 
+private val confluenceSharedPath = listOf(
+    Waypoint(520.0, 290.0),
+    Waypoint(660.0, 290.0),
+    Waypoint(730.0, 390.0),
+    Waypoint(850.0, 390.0),
+)
+
 /** Authored routes in the existing 900 x 560 world; coordinates denote enemy centres. */
 enum class BattleMap(val title: String, val code: String, path: List<Waypoint>, alternate: List<Waypoint>? = null) {
     // Preserve the first mission's route exactly, so its established balance remains reproducible.
@@ -63,12 +70,31 @@ enum class BattleMap(val title: String, val code: String, path: List<Waypoint>, 
             Waypoint(650.0, 440.0),
             Waypoint(850.0, 440.0),
         ),
+    ),
+    CONFLUENCE(
+        "Confluence", "J",
+        listOf(
+            Waypoint(50.0, 135.0),
+            Waypoint(240.0, 135.0),
+            Waypoint(320.0, 225.0),
+            Waypoint(455.0, 225.0),
+        ) + confluenceSharedPath,
+        listOf(
+            Waypoint(50.0, 445.0),
+            Waypoint(240.0, 445.0),
+            Waypoint(320.0, 355.0),
+            Waypoint(455.0, 355.0),
+        ) + confluenceSharedPath,
     );
 
     /** Neither callers nor a mutable constructor argument can alter a mission during play. */
     val path: List<Waypoint> = Collections.unmodifiableList(path.toList())
     val alternatePath: List<Waypoint>? = alternate?.let { Collections.unmodifiableList(it.toList()) }
     internal val buildSegments = (path.zipWithNext() + alternatePath.orEmpty().zipWithNext()).distinct()
+
+    companion object {
+        internal val campaignMaps = entries.filter { it != CONFLUENCE }
+    }
 }
 
 /** Only these three explicit modifiers differ; rewards and wave composition remain unchanged. */

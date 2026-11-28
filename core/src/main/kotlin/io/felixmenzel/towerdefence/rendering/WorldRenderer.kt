@@ -180,6 +180,7 @@ class WorldRenderer(private val fonts: ScreenFonts) : Disposable {
             BattleMap.SWITCHBACK -> RELAY_PALETTE
             BattleMap.CROSSWIND -> CROSSWIND_PALETTE
             BattleMap.TWIN_LOCKS -> LOCKS_PALETTE
+            BattleMap.CONFLUENCE -> CONFLUENCE_PALETTE
         }
         shapes.color = palette.background
         shapes.rect(0f, 0f, WIDTH, HEIGHT)
@@ -208,7 +209,11 @@ class WorldRenderer(private val fonts: ScreenFonts) : Disposable {
         drawLaneArrows(path, if (previewShift) CYAN else palette.laneMark)
         if (placing && simulation.gridPlacement) boardGuides.drawBuildHints(simulation)
         if (simulation.elevatedTerrain) boardGuides.drawGrades(simulation)
-        path.firstOrNull()?.let { drawGate(it.x.toFloat(), it.y.toFloat(), CORAL, false, simulation.tick) }
+        val rearEntry = separateRearEntry(simulation)
+        rearEntry?.let { drawGate(it.x.toFloat(), it.y.toFloat(), AMBER, false, simulation.tick) }
+        path.firstOrNull()?.let {
+            drawGate(it.x.toFloat(), it.y.toFloat(), if (rearEntry == null) CORAL else CYAN, false, simulation.tick)
+        }
         path.lastOrNull()?.let { drawGate(it.x.toFloat(), it.y.toFloat(), CYAN, true, simulation.tick) }
         // Subtle edge rails and corner brackets frame the play area.
         shapes.color = BORDER
@@ -223,6 +228,11 @@ class WorldRenderer(private val fonts: ScreenFonts) : Disposable {
             }
         }
     }
+
+    private fun separateRearEntry(simulation: GameSimulation): Waypoint? =
+        if (simulation.hasRearGuard) {
+            simulation.inactivePath?.firstOrNull()?.takeUnless { it == simulation.path.first() }
+        } else null
 
     /** Cosmetic edge markings distinguish the relay map without creating fake build obstacles. */
     private fun drawRelayTrim() {
@@ -768,12 +778,14 @@ class WorldRenderer(private val fonts: ScreenFonts) : Disposable {
             BattleMap.SWITCHBACK -> "RELAY GRID"
             BattleMap.CROSSWIND -> "CROSSWIND RIDGE"
             BattleMap.TWIN_LOCKS -> "FLOOD CONTROL GRID"
+            BattleMap.CONFLUENCE -> "CONFLUENCE"
         }
-        font.draw(batch, "BRE / $gridName", 32f, 490f)
+        val headerX = if (simulation.battleMap == BattleMap.CONFLUENCE) 650f else 32f
+        font.draw(batch, "BRE / $gridName", headerX, 490f)
         font = fonts.get(0.75f)
         font.color = DIM
         val sector = (simulation.battleMap.ordinal + 1).toString().padStart(2, '0')
-        font.draw(batch, "SECTOR $sector    /    ${simulation.battleMap.title.uppercase(Locale.ROOT)}", 32f, 470f)
+        font.draw(batch, "SECTOR $sector    /    ${simulation.battleMap.title.uppercase(Locale.ROOT)}", headerX, 470f)
         val tip = if (simulation.elevatedTerrain) "HIGH GROUND EXTENDS REACH  /  DOTS SHOW ROUTE COVERAGE"
             else "BUILD OFF THE ROUTE  /  PROTECT THE CORE"
         font.draw(batch, tip, 32f, 28f)
@@ -791,10 +803,16 @@ class WorldRenderer(private val fonts: ScreenFonts) : Disposable {
                     (firstShot.fromY.toFloat() + 47f).coerceAtMost(HEIGHT - 6f))
             }
         }
-        simulation.path.firstOrNull()?.let {
-            font.color = CORAL
+        val rearEntry = separateRearEntry(simulation)
+        rearEntry?.let {
+            font.color = AMBER
             val labelY = if (it.y > 350.0) it.y.toFloat() - 42f else it.y.toFloat() + 49f
-            font.draw(batch, "ENTRY", it.x.toFloat() - 18f, labelY)
+            font.draw(batch, "REAR ENTRY", it.x.toFloat() - 18f, labelY)
+        }
+        simulation.path.firstOrNull()?.let {
+            font.color = if (rearEntry == null) CORAL else CYAN
+            val labelY = if (it.y > 350.0) it.y.toFloat() - 42f else it.y.toFloat() + 49f
+            font.draw(batch, if (rearEntry == null) "ENTRY" else "MAIN ENTRY", it.x.toFloat() - 18f, labelY)
         }
         simulation.path.lastOrNull()?.let {
             font.color = CYAN
@@ -918,6 +936,10 @@ class WorldRenderer(private val fonts: ScreenFonts) : Disposable {
         val LOCKS_PALETTE = BoardPalette(
             Color.valueOf("171326"), Color.valueOf("201b32"), Color.valueOf("3e325b"),
             Color.valueOf("6d5d91"), Color.valueOf("38304f"), Color.valueOf("473c63"), Color.valueOf("9278bd"),
+        )
+        val CONFLUENCE_PALETTE = BoardPalette(
+            Color.valueOf("101c16"), Color.valueOf("1b2b21"), Color.valueOf("344839"),
+            Color.valueOf("607b58"), Color.valueOf("354936"), Color.valueOf("415641"), Color.valueOf("829878"),
         )
         val RELAY_TRIM = Color.valueOf("6b5b32")
         val SHADOW = Color(0.005f, 0.009f, 0.02f, 0.75f)

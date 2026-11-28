@@ -52,12 +52,14 @@ internal fun HudCanvas.drawMissionSetup(
     text("MISSION SETUP", 182f, 559f, 1.65f, WHITE)
     button("Workshop / ${research.available} RP", 610f, 530f, 192f, 37f, scale = 0.82f, accent = CYAN,
         action = openWorkshop)
-    text("${mode.title} / ${mode.waveCount} waves", 182f, 524f, 0.9f, MUTED, 380f)
-    button(if (mode == MissionMode.FRONTLINE) "Switch to Campaign" else "Shifting Front / 8 waves",
+    text("${mode.title} / ${mode.waveCount(pendingMap)} waves", 182f, 524f, 0.9f, MUTED, 380f)
+    button(if (mode == MissionMode.FRONTLINE) "Switch to Campaign" else "Shifting Front",
         610f, 496f, 192f, 28f, accent = CYAN, scale = 0.76f, action = toggleFrontline)
+    val maps = if (mode == MissionMode.FRONTLINE) BattleMap.entries.filter { mode.supports(it, pendingSeed) }
+        else BattleMap.campaignMaps
     val mapGap = 12f
-    val mapWidth = (636f - mapGap * (BattleMap.entries.size - 1)) / BattleMap.entries.size
-    for ((index, map) in BattleMap.entries.withIndex()) {
+    val mapWidth = (636f - mapGap * (maps.size - 1)) / maps.size
+    for ((index, map) in maps.withIndex()) {
         val x = 182f + index * (mapWidth + mapGap)
         rect(x, 345f, mapWidth, 145f, BACKGROUND)
         button(map.title, x, 440f, mapWidth, 42f, enabled = mode.supports(map, pendingSeed),
@@ -91,7 +93,8 @@ internal fun HudCanvas.drawMissionSetup(
     if (pendingSeed != null) {
         button("Reroll seed $pendingSeed", 370f, 210f, 182f, 24f, scale = 0.75f, action = reroll)
     } else if (mode == MissionMode.FRONTLINE) {
-        text("Twin Locks / two route shifts", 374f, 228f, 0.70f, MUTED)
+        val briefing = if (pendingMap == BattleMap.CONFLUENCE) "Shared choke / W4 shift" else "Two route shifts"
+        text(briefing, 374f, 228f, 0.70f, MUTED, 181f)
     } else if (quick) {
         text("Mixed squads on The Corridor.", 374f, 228f, 0.75f, MUTED)
     } else {

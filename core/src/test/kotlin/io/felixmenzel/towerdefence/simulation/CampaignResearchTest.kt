@@ -35,7 +35,7 @@ class CampaignResearchTest {
     fun `all tracks are affordable through mastery and can be refunded without losing milestones`() {
         var progress = ResearchProgress()
         assertNull(progress.buy(ResearchTrack.FIREPOWER))
-        for (map in BattleMap.entries) progress = progress.afterMission(won(map, Difficulty.VETERAN))
+        for (map in BattleMap.campaignMaps) progress = progress.afterMission(won(map, Difficulty.VETERAN))
         assertEquals(48, progress.earned)
         for (track in ResearchTrack.entries) repeat(ResearchLoadout.MAX_LEVEL) {
             progress = assertNotNull(progress.buy(track))

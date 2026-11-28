@@ -96,7 +96,7 @@ class TwinLocksAndRemixTest {
 
     @Test
     fun `remix codes preserve settings and reject unknown versions or out of range seeds`() {
-        for (map in BattleMap.entries) for (difficulty in Difficulty.entries) for (version in 1..3) {
+        for (map in BattleMap.campaignMaps) for (difficulty in Difficulty.entries) for (version in 1..3) {
             val challenge = RemixChallenge(map, difficulty, 583471, version >= 2, version == 3)
             assertEquals(challenge, RemixChallenge.parse(" ${challenge.code.lowercase()} "))
         }
