@@ -557,10 +557,108 @@ object DesktopSmokeTest {
                     writeScreenshot("-confluence-shift")
                     playConfluenceWave()
                     check(simulation.waveReports.last().echoHits > 0)
+                    key(Input.Keys.M)
+                }
+                338 -> {
+                    click(701f, 510f) // Switch from Confluence to Campaign.
+                    check(privateField<MissionMode>(screen, "pendingMode") == MissionMode.CAMPAIGN)
+                    check(privateField<Int>(screen, "pendingMapPage") == 0)
+                }
+                339 -> {
+                    val selected = privateField<BattleMap>(screen, "pendingMap")
+                    click(790f, 321f) // Browse the four new maps.
+                    check(privateField<Int>(screen, "pendingMapPage") == 1)
+                    check(privateField<BattleMap>(screen, "pendingMap") == selected)
+                }
+                340 -> {
+                    writeScreenshot("-map-pack-picker")
+                    click(707f, 547f)
+                }
+                341 -> {
+                    check(privateField<Int>(screen, "workshopMapPage") == 1)
+                    writeScreenshot("-map-pack-mastery")
+                    click(646f, 175f)
+                    check(privateField<Int>(screen, "workshopMapPage") == 0)
+                }
+                342 -> {
+                    click(778f, 175f) // Browse Map Mastery for the new maps.
+                    check(privateField<Int>(screen, "workshopMapPage") == 1)
+                    key(Input.Keys.ESCAPE)
+                }
+                343 -> {
+                    check(privateField<Int>(screen, "pendingMapPage") == 1)
+                    requestMapPackMission(BattleMap.EMBER_RIDGE, 257f)
+                }
+                344 -> key(Input.Keys.ENTER)
+                345 -> startMapPackWave(BattleMap.EMBER_RIDGE)
+                346 -> {
+                    writeScreenshot("-ember-ridge")
+                    key(Input.Keys.M)
+                }
+                347 -> requestMapPackMission(BattleMap.SALT_CAUSEWAY, 419f)
+                348 -> key(Input.Keys.ENTER)
+                349 -> startMapPackWave(BattleMap.SALT_CAUSEWAY)
+                350 -> {
+                    writeScreenshot("-salt-causeway")
+                    key(Input.Keys.M)
+                }
+                351 -> requestMapPackMission(BattleMap.GLASS_FORK, 581f)
+                352 -> key(Input.Keys.ENTER)
+                353 -> {
+                    check(!simulation.useUpperRoute)
+                    key(Input.Keys.V)
+                    check(simulation.useUpperRoute && simulation.path == BattleMap.GLASS_FORK.alternatePath)
+                    startMapPackWave(BattleMap.GLASS_FORK)
+                }
+                354 -> {
+                    writeScreenshot("-glass-fork")
+                    key(Input.Keys.M)
+                }
+                355 -> {
+                    check(privateField<Int>(screen, "pendingMapPage") == 1)
+                    click(660f, 321f)
+                    check(privateField<Int>(screen, "pendingMapPage") == 0)
+                }
+                356 -> {
+                    Gdx.app.clipboard.contents = "BRE3-I-N-583471"
+                    click(253f, 139f) // Importing a code selects its map and opens its page.
+                    check(privateField<BattleMap>(screen, "pendingMap") == BattleMap.IRON_BASIN)
+                    check(privateField<Int>(screen, "pendingMapPage") == 1)
+                    click(332f, 184f)
+                }
+                357 -> key(Input.Keys.ENTER)
+                358 -> {
+                    check(simulation.challenge?.code == "BRE3-I-N-583471")
+                    startMapPackWave(BattleMap.IRON_BASIN)
+                }
+                359 -> {
+                    writeScreenshot("-iron-basin")
                     screenshotWritten = true
-                    println("Desktop smoke passed for controls, rendering, mission settings, checkpoints, damage panel and both Shifting Front maps.")
+                    println("Desktop smoke passed for controls, rendering, checkpoints, Shifting Front and the four new campaign maps.")
                     Gdx.app.exit()
                 }
+            }
+        }
+
+        private fun requestMapPackMission(map: BattleMap, cardX: Float) {
+            check(privateField<Int>(screen, "pendingMapPage") == 1)
+            click(cardX, 461f)
+            check(privateField<BattleMap>(screen, "pendingMap") == map)
+            click(332f, 184f)
+            check(privateField<Boolean>(screen, "missionLaunchConfirmation"))
+        }
+
+        private fun startMapPackWave(map: BattleMap) {
+            check(simulation.battleMap == map && simulation.mode == MissionMode.CAMPAIGN)
+            check(simulation.wave == 0 && simulation.state == GameState.PREPARING)
+            check(simulation.elevatedTerrain && simulation.gridPlacement)
+            val entry = simulation.path.first()
+            key(Input.Keys.SPACE)
+            simulation.update()
+            check(simulation.wave == 1 && simulation.state == GameState.RUNNING)
+            val first = simulation.enemies.single()
+            check(abs(first.x - entry.x) < 4.0 && abs(first.y - entry.y) < 4.0) {
+                "First enemy did not enter ${map.title} through the active route"
             }
         }
 

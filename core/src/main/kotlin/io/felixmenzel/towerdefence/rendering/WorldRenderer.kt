@@ -181,9 +181,14 @@ class WorldRenderer(private val fonts: ScreenFonts) : Disposable {
             BattleMap.CROSSWIND -> CROSSWIND_PALETTE
             BattleMap.TWIN_LOCKS -> LOCKS_PALETTE
             BattleMap.CONFLUENCE -> CONFLUENCE_PALETTE
+            BattleMap.EMBER_RIDGE -> EMBER_PALETTE
+            BattleMap.SALT_CAUSEWAY -> SALT_PALETTE
+            BattleMap.GLASS_FORK -> GLASS_PALETTE
+            BattleMap.IRON_BASIN -> IRON_PALETTE
         }
         shapes.color = palette.background
         shapes.rect(0f, 0f, WIDTH, HEIGHT)
+        drawGroundDetails(simulation.battleMap, palette)
         if (!simulation.gridPlacement) {
             shapes.color = palette.grid
             for (x in 0..900 step 30) shapes.rect(x.toFloat(), 0f, 1f, HEIGHT)
@@ -233,6 +238,45 @@ class WorldRenderer(private val fonts: ScreenFonts) : Disposable {
         if (simulation.hasRearGuard) {
             simulation.inactivePath?.firstOrNull()?.takeUnless { it == simulation.path.first() }
         } else null
+
+    private fun drawGroundDetails(map: BattleMap, palette: BoardPalette) {
+        // Keep ground details behind terrain, the build grid, and route markings.
+        val ink = palette.majorGrid
+        shapes.setColor(ink.r, ink.g, ink.b, 0.55f)
+        when (map) {
+            BattleMap.EMBER_RIDGE -> {
+                for (x in 65..790 step 145) {
+                    val y = 60f + (x % 7) * 5f
+                    shapes.rectLine(x.toFloat(), y, x + 19f, y + 8f, 1.5f)
+                    shapes.rectLine(x + 19f, y + 8f, x + 44f, y + 2f, 1.5f)
+                    shapes.rectLine(x + 19f, y + 8f, x + 24f, y + 20f, 1.5f)
+                }
+            }
+            BattleMap.SALT_CAUSEWAY -> {
+                for (x in 92..766 step 112) {
+                    val y = 59f + x % 27
+                    shapes.rect(x.toFloat(), y, 53f, 1.2f)
+                    shapes.rect(x + 21f, y + 7f, 33f, 1.2f)
+                }
+            }
+            BattleMap.GLASS_FORK -> {
+                for (x in 100..780 step 136) {
+                    val y = 70f + x % 19
+                    diamond(x.toFloat(), y, 4f)
+                    shapes.rectLine(x + 9f, y + 5f, x + 21f, y + 11f, 1.5f)
+                    diamond(x + 24f, y + 13f, 2.4f)
+                }
+            }
+            BattleMap.IRON_BASIN -> {
+                shapes.rect(38f, 68f, 824f, 2f)
+                shapes.rect(38f, 83f, 824f, 2f)
+                for (x in 50..850 step 22) {
+                    shapes.rect(x.toFloat(), 65f, 3f, 23f)
+                }
+            }
+            else -> Unit
+        }
+    }
 
     /** Cosmetic edge markings distinguish the relay map without creating fake build obstacles. */
     private fun drawRelayTrim() {
@@ -779,13 +823,21 @@ class WorldRenderer(private val fonts: ScreenFonts) : Disposable {
             BattleMap.CROSSWIND -> "CROSSWIND RIDGE"
             BattleMap.TWIN_LOCKS -> "FLOOD CONTROL GRID"
             BattleMap.CONFLUENCE -> "CONFLUENCE"
+            BattleMap.EMBER_RIDGE -> "RIDGE PASS"
+            BattleMap.SALT_CAUSEWAY -> "SALT FLATS"
+            BattleMap.GLASS_FORK -> "GLASS PLATEAU"
+            BattleMap.IRON_BASIN -> "IRONWORKS"
         }
-        val headerX = if (simulation.battleMap == BattleMap.CONFLUENCE) 650f else 32f
-        font.draw(batch, "BRE / $gridName", headerX, 490f)
+        val headerX = when (simulation.battleMap) {
+            BattleMap.CONFLUENCE, BattleMap.EMBER_RIDGE -> 650f
+            else -> 32f
+        }
+        val headerY = if (simulation.battleMap == BattleMap.IRON_BASIN) 501f else 490f
+        font.draw(batch, "BRE / $gridName", headerX, headerY)
         font = fonts.get(0.75f)
         font.color = DIM
         val sector = (simulation.battleMap.ordinal + 1).toString().padStart(2, '0')
-        font.draw(batch, "SECTOR $sector    /    ${simulation.battleMap.title.uppercase(Locale.ROOT)}", headerX, 470f)
+        font.draw(batch, "SECTOR $sector    /    ${simulation.battleMap.title.uppercase(Locale.ROOT)}", headerX, headerY - 20f)
         val tip = if (simulation.elevatedTerrain) "HIGH GROUND EXTENDS REACH  /  DOTS SHOW ROUTE COVERAGE"
             else "BUILD OFF THE ROUTE  /  PROTECT THE CORE"
         font.draw(batch, tip, 32f, 28f)
@@ -940,6 +992,22 @@ class WorldRenderer(private val fonts: ScreenFonts) : Disposable {
         val CONFLUENCE_PALETTE = BoardPalette(
             Color.valueOf("101c16"), Color.valueOf("1b2b21"), Color.valueOf("344839"),
             Color.valueOf("607b58"), Color.valueOf("354936"), Color.valueOf("415641"), Color.valueOf("829878"),
+        )
+        val EMBER_PALETTE = BoardPalette(
+            Color.valueOf("261814"), Color.valueOf("33221b"), Color.valueOf("594035"),
+            Color.valueOf("966951"), Color.valueOf("543729"), Color.valueOf("684634"), Color.valueOf("ba9574"),
+        )
+        val SALT_PALETTE = BoardPalette(
+            Color.valueOf("18222e"), Color.valueOf("242f40"), Color.valueOf("435568"),
+            Color.valueOf("8497a4"), Color.valueOf("435769"), Color.valueOf("546a7b"), Color.valueOf("b1c4c9"),
+        )
+        val GLASS_PALETTE = BoardPalette(
+            Color.valueOf("102426"), Color.valueOf("1a3538"), Color.valueOf("2d5558"),
+            Color.valueOf("53968e"), Color.valueOf("285455"), Color.valueOf("35696a"), Color.valueOf("8abcb0"),
+        )
+        val IRON_PALETTE = BoardPalette(
+            Color.valueOf("1c2026"), Color.valueOf("2a2e36"), Color.valueOf("4c4c52"),
+            Color.valueOf("8d6761"), Color.valueOf("49434a"), Color.valueOf("5b4e53"), Color.valueOf("b69180"),
         )
         val RELAY_TRIM = Color.valueOf("6b5b32")
         val SHADOW = Color(0.005f, 0.009f, 0.02f, 0.75f)

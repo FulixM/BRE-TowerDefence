@@ -235,7 +235,8 @@ class GameSimulation(
         if (battleMap.alternatePath == null) return ActionResult(false, "This map has a single route")
         if (state != GameState.PREPARING) return ActionResult(false, "Switch routes between waves")
         selectedUpperRoute = !selectedUpperRoute
-        return ActionResult(true, if (useUpperRoute) "Next wave uses the upper lock" else "Next wave uses the lower lock")
+        val route = if (useUpperRoute) "upper" else "lower"
+        return ActionResult(true, "Next wave uses the $route route")
     }
 
     fun isUnlocked(type: TowerType): Boolean = fieldRank >= type.requiredRank

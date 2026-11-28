@@ -9,6 +9,15 @@ private val confluenceSharedPath = listOf(
     Waypoint(850.0, 390.0),
 )
 
+private val glassForkSharedPath = listOf(
+    Waypoint(550.0, 275.0),
+    Waypoint(665.0, 275.0),
+    Waypoint(735.0, 390.0),
+    Waypoint(850.0, 390.0),
+)
+
+private val ironBasinSharedPath = listOf(Waypoint(737.0, 325.0), Waypoint(850.0, 325.0))
+
 /** Authored routes in the existing 900 x 560 world; coordinates denote enemy centres. */
 enum class BattleMap(val title: String, val code: String, path: List<Waypoint>, alternate: List<Waypoint>? = null) {
     // Preserve the first mission's route exactly, so its established balance remains reproducible.
@@ -85,6 +94,65 @@ enum class BattleMap(val title: String, val code: String, path: List<Waypoint>, 
             Waypoint(320.0, 355.0),
             Waypoint(455.0, 355.0),
         ) + confluenceSharedPath,
+    ),
+    EMBER_RIDGE(
+        "Ember Ridge", "E",
+        listOf(
+            Waypoint(50.0, 365.0),
+            Waypoint(260.0, 365.0),
+            Waypoint(260.0, 460.0),
+            Waypoint(530.0, 460.0),
+            Waypoint(530.0, 290.0),
+            Waypoint(390.0, 290.0),
+            Waypoint(390.0, 135.0),
+            Waypoint(685.0, 135.0),
+            Waypoint(685.0, 300.0),
+            Waypoint(850.0, 300.0),
+        ),
+    ),
+    SALT_CAUSEWAY(
+        "Salt Causeway", "L",
+        listOf(
+            Waypoint(50.0, 115.0),
+            Waypoint(185.0, 115.0),
+            Waypoint(545.0, 285.0),
+            Waypoint(748.0, 285.0),
+            Waypoint(850.0, 415.0),
+        ),
+    ),
+    GLASS_FORK(
+        "Glass Fork", "G",
+        listOf(
+            Waypoint(50.0, 280.0),
+            Waypoint(205.0, 280.0),
+            Waypoint(295.0, 115.0),
+            Waypoint(435.0, 115.0),
+        ) + glassForkSharedPath,
+        listOf(
+            Waypoint(50.0, 280.0),
+            Waypoint(205.0, 280.0),
+            Waypoint(295.0, 420.0),
+            Waypoint(465.0, 420.0),
+        ) + glassForkSharedPath,
+    ),
+    IRON_BASIN(
+        "Iron Basin", "I",
+        listOf(
+            Waypoint(50.0, 300.0),
+            Waypoint(195.0, 300.0),
+            Waypoint(315.0, 210.0),
+            Waypoint(645.0, 210.0),
+        ) + ironBasinSharedPath,
+        listOf(
+            Waypoint(50.0, 300.0),
+            Waypoint(195.0, 300.0),
+            Waypoint(255.0, 465.0),
+            Waypoint(465.0, 465.0),
+            Waypoint(465.0, 345.0),
+            Waypoint(610.0, 345.0),
+            Waypoint(610.0, 485.0),
+            Waypoint(737.0, 485.0),
+        ) + ironBasinSharedPath,
     );
 
     /** Neither callers nor a mutable constructor argument can alter a mission during play. */
