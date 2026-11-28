@@ -191,37 +191,21 @@ class WorldRenderer(private val fonts: ScreenFonts) : Disposable {
         terrainRenderer.draw(simulation.battleMap, simulation.terrain.terraces)
         if (simulation.gridPlacement) drawBuildGrid(palette, placing)
         if (simulation.battleMap == BattleMap.SWITCHBACK) drawRelayTrim()
+        val previewShift = simulation.state == GameState.PREPARING && simulation.hasRearGuard
         simulation.inactivePath?.let { alternate ->
-            drawPath(alternate, 48f, if (simulation.hasRearGuard) ECHO else palette.majorGrid)
+            drawPath(alternate, 48f, if (simulation.hasRearGuard) AMBER else palette.majorGrid)
             drawPath(alternate, 42f, if (simulation.hasRearGuard) palette.lane else palette.grid)
+            if (previewShift) drawLaneArrows(alternate, AMBER)
         }
-        drawPath(simulation.path, 48f, palette.laneEdge)
+        drawPath(simulation.path, 48f, if (previewShift) CYAN else palette.laneEdge)
         drawPath(simulation.path, 42f, palette.lane)
         drawPath(simulation.path, 26f, palette.laneCenter)
         when (simulation.bossWindowWave) {
             Bastion.WAVE -> drawBossWindows(simulation.path, Bastion.windows)
             Marshal.WAVE -> drawBossWindows(simulation.path, Marshal.windows)
         }
-        shapes.color = palette.laneMark
         val path = simulation.path
-        for (index in 0 until path.lastIndex) {
-            val start = path[index]
-            val end = path[index + 1]
-            val dx = (end.x - start.x).toFloat()
-            val dy = (end.y - start.y).toFloat()
-            val length = sqrt(dx * dx + dy * dy)
-            if (length < 1f) continue
-            val ux = dx / length
-            val uy = dy / length
-            var position = 42f
-            while (position < length - 24f) {
-                val x = start.x.toFloat() + ux * position
-                val y = start.y.toFloat() + uy * position
-                shapes.rectLine(x - ux * 5f - uy * 4f, y - uy * 5f + ux * 4f, x, y, 1.5f)
-                shapes.rectLine(x - ux * 5f + uy * 4f, y - uy * 5f - ux * 4f, x, y, 1.5f)
-                position += 54f
-            }
-        }
+        drawLaneArrows(path, if (previewShift) CYAN else palette.laneMark)
         if (placing && simulation.gridPlacement) boardGuides.drawBuildHints(simulation)
         if (simulation.elevatedTerrain) boardGuides.drawGrades(simulation)
         path.firstOrNull()?.let { drawGate(it.x.toFloat(), it.y.toFloat(), CORAL, false, simulation.tick) }
@@ -275,6 +259,28 @@ class WorldRenderer(private val fonts: ScreenFonts) : Disposable {
                 }
             }
             offset += length
+        }
+    }
+
+    private fun drawLaneArrows(path: List<Waypoint>, color: Color) {
+        shapes.color = color
+        for (index in 0 until path.lastIndex) {
+            val start = path[index]
+            val end = path[index + 1]
+            val dx = (end.x - start.x).toFloat()
+            val dy = (end.y - start.y).toFloat()
+            val length = sqrt(dx * dx + dy * dy)
+            if (length < 1f) continue
+            val ux = dx / length
+            val uy = dy / length
+            var position = 42f
+            while (position < length - 24f) {
+                val x = start.x.toFloat() + ux * position
+                val y = start.y.toFloat() + uy * position
+                shapes.rectLine(x - ux * 5f - uy * 4f, y - uy * 5f + ux * 4f, x, y, 1.5f)
+                shapes.rectLine(x - ux * 5f + uy * 4f, y - uy * 5f - ux * 4f, x, y, 1.5f)
+                position += 54f
+            }
         }
     }
 
@@ -777,6 +783,14 @@ class WorldRenderer(private val fonts: ScreenFonts) : Disposable {
             font.color = BoardGuides.DOWNHILL
             font.draw(batch, "- DOWNHILL", 767f, 28f)
         }
+        if (simulation.state == GameState.PREPARING && simulation.hasRearGuard) {
+            val firstShot = simulation.echo.nextShot(preparing = true)
+            if (firstShot != null) {
+                font.color = ECHO
+                font.draw(batch, "ECHO ORIGIN", (firstShot.fromX.toFloat() - 37f).coerceIn(5f, WIDTH - 95f),
+                    (firstShot.fromY.toFloat() + 47f).coerceAtMost(HEIGHT - 6f))
+            }
+        }
         simulation.path.firstOrNull()?.let {
             font.color = CORAL
             val labelY = if (it.y > 350.0) it.y.toFloat() - 42f else it.y.toFloat() + 49f
@@ -940,5 +954,6 @@ private val towerColors = mapOf(
 
 internal fun towerColor(type: TowerType): Color = towerColors.getValue(type)
 
+private val AMBER = Color.valueOf("ffc477")
 private val ECHO = Color.valueOf("c9bbff")
 private val PLATE_COLOR = Color.valueOf("c5d0db")

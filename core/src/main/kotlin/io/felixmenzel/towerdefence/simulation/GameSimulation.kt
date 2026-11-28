@@ -28,7 +28,7 @@ class GameSimulation(
     private var selectedUpperRoute = false
     private val routeWave: Int get() = if (state == GameState.PREPARING) wave + 1 else wave
     val useUpperRoute: Boolean get() = if (mode == MissionMode.FRONTLINE) routeWave in 3..5 else selectedUpperRoute
-    val hasRearGuard: Boolean get() = mode.frontlineSwitch(routeWave)
+    val hasRearGuard: Boolean get() = waves.getOrNull(routeWave - 1)?.rearGuardSlots?.isNotEmpty() == true
     val path: List<Waypoint> get() = if (useUpperRoute) checkNotNull(battleMap.alternatePath) else battleMap.path
     val inactivePath: List<Waypoint>? get() = if (useUpperRoute) battleMap.path else battleMap.alternatePath
     val challenge: RemixChallenge? = seed?.takeIf { it in RemixChallenge.SEED_RANGE }?.let {
@@ -432,7 +432,7 @@ class GameSimulation(
         val health = type.baseHealth * mode.healthMultiplier(wave) * difficulty.healthMultiplier * healthFactor
         val relays = if (marshal) mutableEnemies.filter { it.isMarshalRelay } else null
         val speed = if (relay) EnemyType.ARMORED.baseSpeed else type.baseSpeed
-        val route = if (hasRearGuard && spawnedThisWave >= plan.enemies.size - 2) checkNotNull(inactivePath) else path
+        val route = if (spawnedThisWave in plan.rearGuardSlots) checkNotNull(inactivePath) else path
         mutableEnemies += Enemy(nextEnemyId++, route, speed, health, type,
             isElite = elite, isBoss = boss || marshal, isCommander = isCommander, escortCommander = escortCommander,
             isMarshalRelay = relay, marshalRelays = relays).apply { onTowerDamage = this@GameSimulation.onTowerDamage }
