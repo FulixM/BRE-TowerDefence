@@ -16,6 +16,7 @@ internal class TerraceRenderer(private val shapes: ShapeRenderer) {
         BattleMap.SWITCHBACK to Stone(Color.valueOf("6D5841"), Color.valueOf("46392E"), Color.valueOf("221D20"), Color.valueOf("AA8760")),
         BattleMap.CROSSWIND to Stone(Color.valueOf("47677B"), Color.valueOf("2B414F"), Color.valueOf("172436"), Color.valueOf("7795A8")),
         BattleMap.TWIN_LOCKS to Stone(Color.valueOf("5C5275"), Color.valueOf("38324C"), Color.valueOf("201B31"), Color.valueOf("9384AC")),
+        BattleMap.CONFLUENCE to Stone(Color.valueOf("566D54"), Color.valueOf("334B3B"), Color.valueOf("182B26"), Color.valueOf("8DA47A")),
     )
     private val edge = Array(64) { i ->
         val angle = 2 * PI * i / 64

@@ -22,6 +22,17 @@ Two rear guards use the previous route in each shift. They spawn 5th and 9th in 
 
 These are fixed build orders in `FrontlineTest` using earned gold. With the delayed Rail in wave 3 and delayed Rapid in wave 6, the relocated tower hits more distinct enemies on the new main route and the defense takes no leaks.
 
+## Confluence
+
+The two entries give a forward tower coverage on one approach. The shared lane gives a central defense time to engage either approach and the rear guard. Confluence uses flat ground so both build orders can be compared with the same range rules.
+
+| Normal difficulty build | Waves cleared | Base lives |
+| --- | ---: | ---: |
+| Pulse, Cannon, Frost and Rail at the junction and along the shared lane | 6 | 20/20 |
+| Forward Pulse, shared support and a Pulse relocation before wave 4 | 6 | 20/20 |
+
+In `ConfluenceTest`, the same wave 3 checkpoint starts the two versions of wave 4. With the Pulse held in place, one enemy reaches the core. After relocation, the Pulse hits eight distinct enemies on the new approach and its echo hits one of the two rear guards before the merge. The relocated defense has no leaks in this probe.
+
 ## Crosswind Pass and Vanguard
 
 Crosswind Pass trades long right-angle bends for two diagonal ramps. The reference plan covers the entry before investing near the middle lane. On Veteran it survives the full campaign with seven lives without echo assistance.

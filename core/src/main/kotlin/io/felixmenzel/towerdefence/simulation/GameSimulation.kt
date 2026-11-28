@@ -12,7 +12,7 @@ class GameSimulation(
     val mode: MissionMode = MissionMode.CAMPAIGN,
     val railModule: RailModule = RailModule.STANDARD,
     research: ResearchLoadout = ResearchLoadout.EMPTY,
-    val elevatedTerrain: Boolean = mode.supportsElevation,
+    val elevatedTerrain: Boolean = mode.supportsElevation && battleMap != BattleMap.CONFLUENCE,
     val gridPlacement: Boolean = seed == null || elevatedTerrain,
 ) {
     init {
@@ -27,7 +27,7 @@ class GameSimulation(
     val tremorModule = if (fieldRank >= TremorModule.REQUIRED_RANK) tremorModule else TremorModule.STANDARD
     private var selectedUpperRoute = false
     private val routeWave: Int get() = if (state == GameState.PREPARING) wave + 1 else wave
-    val useUpperRoute: Boolean get() = if (mode == MissionMode.FRONTLINE) routeWave in 3..5 else selectedUpperRoute
+    val useUpperRoute: Boolean get() = if (mode == MissionMode.FRONTLINE) mode.frontlineUpperRoute(battleMap, routeWave) else selectedUpperRoute
     val hasRearGuard: Boolean get() = waves.getOrNull(routeWave - 1)?.rearGuardSlots?.isNotEmpty() == true
     val path: List<Waypoint> get() = if (useUpperRoute) checkNotNull(battleMap.alternatePath) else battleMap.path
     val inactivePath: List<Waypoint>? get() = if (useUpperRoute) battleMap.path else battleMap.alternatePath
@@ -54,11 +54,11 @@ class GameSimulation(
         private set
     var leakedEnemies = 0
         private set
-    val totalWaves = mode.waveCount
+    val totalWaves = mode.waveCount(battleMap)
     private val corridorCampaign = mode == MissionMode.CAMPAIGN && battleMap == BattleMap.CORRIDOR
     private val waves = List(totalWaves) { index ->
         val number = index + 1
-        val plan = mode.plan(number, seed)
+        val plan = mode.plan(battleMap, number, seed)
         if (corridorCampaign && number == Marshal.WAVE) plan.withMarshal() else plan
     }
     private val bossSlot = if (corridorCampaign) {
@@ -356,7 +356,7 @@ class GameSimulation(
         when {
             corridorCampaign && waveNumber == Bastion.WAVE -> "Bastion"
             corridorCampaign && waveNumber == Marshal.WAVE -> "Marshal"
-            else -> mode.waveName(waveNumber)
+            else -> mode.waveName(battleMap, waveNumber)
         }
 
     fun waveDescription(waveNumber: Int): String {
@@ -463,13 +463,13 @@ class GameSimulation(
 
         internal fun restore(save: MissionCheckpoint): GameSimulation? {
             if (!save.hasValidFrontlineAndDamage() || !save.mode.supports(save.map, save.seed) || save.elevatedTerrain && !save.mode.supportsElevation ||
-                save.seed != null && save.gridPlacement && !save.elevatedTerrain || save.wave !in 0 until save.mode.waveCount || save.tick !in 0..Long.MAX_VALUE / 2 ||
+                save.seed != null && save.gridPlacement && !save.elevatedTerrain || save.wave !in 0 until save.mode.waveCount(save.map) || save.tick !in 0..Long.MAX_VALUE / 2 ||
                 save.gold < 0 || save.lives !in 1..save.difficulty.startingLives ||
                 save.leaked != save.difficulty.startingLives - save.lives || save.kills < 0 || save.fieldRank < 1 ||
                 save.useUpperRoute && save.map.alternatePath == null || save.eliteOffered && (save.mode != MissionMode.CAMPAIGN || save.wave + 1 != ELITE_WAVE)
             ) return null
 
-            val resolvedEnemies = (1..save.wave).sumOf { save.mode.plan(it, save.seed).enemies.size }
+            val resolvedEnemies = (1..save.wave).sumOf { save.mode.plan(save.map, it, save.seed).enemies.size }
             if (save.kills != resolvedEnemies - save.leaked || save.nextEnemyId != resolvedEnemies + 1L ||
                 save.nextTowerId <= 0L || save.nextTowerId > Long.MAX_VALUE / 2 ||
                 save.reports.size != save.wave || save.reports.sumOf { it.leaked } != save.leaked ||

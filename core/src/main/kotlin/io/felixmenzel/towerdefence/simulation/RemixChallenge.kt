@@ -10,7 +10,7 @@ data class RemixChallenge(
     val gridPlacement: Boolean = elevatedTerrain,
 ) {
     init {
-        require(seed in SEED_RANGE && (!gridPlacement || elevatedTerrain))
+        require(seed in SEED_RANGE && (!gridPlacement || elevatedTerrain) && map in BattleMap.campaignMaps)
     }
 
     val code: String get() {
@@ -30,7 +30,7 @@ data class RemixChallenge(
             if (normalized.length != 15) return null
             val parts = normalized.uppercase(Locale.ROOT).split('-')
             if (parts.size != 4 || parts[0] !in setOf("BRE1", "BRE2", "BRE3") || parts[3].length != 6) return null
-            val map = BattleMap.entries.firstOrNull { it.code == parts[1] } ?: return null
+            val map = BattleMap.campaignMaps.firstOrNull { it.code == parts[1] } ?: return null
             val difficulty = Difficulty.entries.firstOrNull { it.code == parts[2] } ?: return null
             val seed = parts[3].toIntOrNull()?.takeIf { it in SEED_RANGE } ?: return null
             return RemixChallenge(map, difficulty, seed, parts[0] != "BRE1", parts[0] == "BRE3")

@@ -296,7 +296,7 @@ private object MissionCheckpointCodec {
     }
 
     private fun MissionCheckpoint.isValid(): Boolean {
-        if (!mode.supports(map, seed) || elevatedTerrain && !mode.supportsElevation || wave !in 0 until mode.waveCount || tick !in 0..Long.MAX_VALUE / 2) return false
+        if (!mode.supports(map, seed) || elevatedTerrain && !mode.supportsElevation || wave !in 0 until mode.waveCount(map) || tick !in 0..Long.MAX_VALUE / 2) return false
         if (seed != null && gridPlacement && !elevatedTerrain) return false
         if (!ResearchLoadout.appliesTo(mode, seed) && research != ResearchLoadout.EMPTY) return false
         if (gold < 0 || lives !in 1..difficulty.startingLives || kills < 0 || leaked < 0) return false

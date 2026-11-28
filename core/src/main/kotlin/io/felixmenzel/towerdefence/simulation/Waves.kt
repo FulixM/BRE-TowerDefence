@@ -93,32 +93,31 @@ internal object Waves {
 enum class MissionMode(val title: String) {
     CAMPAIGN("Campaign"), QUICK("Quick mission"), FRONTLINE("Shifting Front");
 
-    val waveCount: Int get() = when (this) {
+    fun waveCount(map: BattleMap): Int = when (this) {
         CAMPAIGN -> Waves.total
         QUICK -> quickWaves.size
-        FRONTLINE -> 8
+        FRONTLINE -> if (map == BattleMap.CONFLUENCE) 6 else 8
     }
 
     internal val supportsElevation: Boolean get() = this != QUICK
 
     fun startingGold(difficulty: Difficulty): Int = if (this == CAMPAIGN) difficulty.startingGold else 330
 
-    internal fun plan(wave: Int, seed: Int?): WavePlan {
+    internal fun plan(map: BattleMap, wave: Int, seed: Int?): WavePlan {
         if (this == QUICK) return quickWaves[wave - 1].plan
         val plan = Waves.plan(wave, seed)
         // Interleave the rear guard so both routes are active before the main column passes.
         return when {
-            this != FRONTLINE -> plan
-            wave == 3 -> plan.withRearGuard(listOf(4, 8))
-            wave == 6 -> plan.withRearGuard(listOf(5, 9))
-            else -> plan
+            !frontlineSwitch(map, wave) -> plan
+            map == BattleMap.TWIN_LOCKS && wave == 6 -> plan.withRearGuard(listOf(5, 9))
+            else -> plan.withRearGuard(listOf(4, 8))
         }
     }
 
-    internal fun waveName(wave: Int): String? =
+    internal fun waveName(map: BattleMap, wave: Int): String? =
         when (this) {
             QUICK -> quickWaves.getOrNull(wave - 1)?.name
-            FRONTLINE -> if (frontlineSwitch(wave)) "Front shift" else Waves.name(wave)
+            FRONTLINE -> if (frontlineSwitch(map, wave)) "Front shift" else Waves.name(wave)
             CAMPAIGN -> Waves.name(wave)
         }
 
@@ -127,12 +126,17 @@ enum class MissionMode(val title: String) {
 
     internal fun supports(map: BattleMap, seed: Int?): Boolean =
         when (this) {
-            CAMPAIGN -> true
+            CAMPAIGN -> map in BattleMap.campaignMaps
             QUICK -> map == BattleMap.CORRIDOR && seed == null
-            FRONTLINE -> map == BattleMap.TWIN_LOCKS && seed == null
+            FRONTLINE -> seed == null && (map == BattleMap.TWIN_LOCKS || map == BattleMap.CONFLUENCE)
         }
 
-    internal fun frontlineSwitch(wave: Int): Boolean = this == FRONTLINE && (wave == 3 || wave == 6)
+    internal fun frontlineUpperRoute(map: BattleMap, wave: Int): Boolean =
+        if (map == BattleMap.CONFLUENCE) wave in 4..6 else wave in 3..5
+
+    private fun frontlineSwitch(map: BattleMap, wave: Int): Boolean =
+        this == FRONTLINE && frontlineUpperRoute(map, wave) != frontlineUpperRoute(map, wave - 1) &&
+            wave in 1..waveCount(map)
 }
 
 private class QuickWave(

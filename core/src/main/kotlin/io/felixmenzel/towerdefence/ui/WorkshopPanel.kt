@@ -48,13 +48,13 @@ internal fun HudCanvas.drawWorkshop(
     for ((index, difficulty) in Difficulty.entries.withIndex()) {
         text(difficulty.title.take(3), tableColumns[index], 372f, 0.73f, MUTED)
     }
-    for ((index, map) in BattleMap.entries.withIndex()) {
+    for ((index, map) in BattleMap.campaignMaps.withIndex()) {
         val y = 319f - index * 34f
         rect(531f, y, 271f, 30f, PANEL)
         text(map.title, 541f, y + 20f, 0.73f, WHITE)
         for ((column, difficulty) in Difficulty.entries.withIndex()) {
             val best = progress.best(map, difficulty)
-            val color = if (best == MissionMode.CAMPAIGN.waveCount) GOLD else WHITE
+            val color = if (best == MissionMode.CAMPAIGN.waveCount(map)) GOLD else WHITE
             text(best.toString(), tableColumns[column] + 3f, y + 20f, 0.73f, color)
         }
     }

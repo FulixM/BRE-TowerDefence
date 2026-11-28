@@ -537,8 +537,10 @@ class DefenseScreen(
     }
 
     private fun toggleFrontline() {
-        if (pendingMode == MissionMode.FRONTLINE) pendingMode = MissionMode.CAMPAIGN
-        else {
+        if (pendingMode == MissionMode.FRONTLINE) {
+            pendingMode = MissionMode.CAMPAIGN
+            if (!pendingMode.supports(pendingMap, pendingSeed)) pendingMap = BattleMap.TWIN_LOCKS
+        } else {
             pendingMode = MissionMode.FRONTLINE
             pendingMap = BattleMap.TWIN_LOCKS
             pendingSeed = null
@@ -566,7 +568,9 @@ class DefenseScreen(
         val railModule = if (profile.relayHunterUnlocked) pendingRailModule else RailModule.STANDARD
         simulation = GameSimulation(pendingMap, pendingDifficulty, pendingSeed, profile.rank, pendingModule,
             pendingMode, railModule, profile.research.loadout,
-            elevatedTerrain = pendingMode.supportsElevation && (pendingSeed == null || pendingElevatedTerrain),
+            elevatedTerrain = pendingMode.supportsElevation && if (pendingSeed == null) {
+                pendingMap != BattleMap.CONFLUENCE
+            } else pendingElevatedTerrain,
             gridPlacement = pendingSeed == null || pendingGridPlacement)
         resetMissionInterface()
         notify("${pendingMap.title} / ${pendingDifficulty.title}. Build towers, then start wave 1.")
@@ -611,8 +615,7 @@ class DefenseScreen(
         text("BRE / TOWER DEFENCE", 24f, 703f, 1.2f, WHITE)
         val missionTitle = when (simulation.mode) {
             MissionMode.QUICK -> "QUICK / CORRIDOR"
-            MissionMode.FRONTLINE -> "SHIFTING FRONT"
-            MissionMode.CAMPAIGN -> simulation.battleMap.title.uppercase()
+            MissionMode.FRONTLINE, MissionMode.CAMPAIGN -> simulation.battleMap.title.uppercase()
         }
         text("$missionTitle / ${simulation.difficulty.title.uppercase()}", 25f, 667f, 0.75f, MUTED)
         button("Mission [M]", 250f, 650f, 117f, 30f, scale = 0.8f) { openMissionSetup() }

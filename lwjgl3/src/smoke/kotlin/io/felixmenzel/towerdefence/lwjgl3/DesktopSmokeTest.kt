@@ -511,11 +511,70 @@ object DesktopSmokeTest {
                 }
                 331 -> {
                     writeScreenshot("-front-shift")
+                    key(Input.Keys.M)
+                }
+                332 -> {
+                    click(662f, 461f)
+                    check(privateField<BattleMap>(screen, "pendingMap") == BattleMap.CONFLUENCE)
+                    click(492f, 275f)
+                }
+                333 -> {
+                    writeScreenshot("-confluence-setup")
+                    click(332f, 184f)
+                }
+                334 -> key(Input.Keys.ENTER)
+                335 -> {
+                    check(simulation.mode == MissionMode.FRONTLINE && simulation.battleMap == BattleMap.CONFLUENCE)
+                    check(simulation.totalWaves == 6 && !simulation.elevatedTerrain && simulation.gridPlacement)
+                    key(Input.Keys.NUM_1)
+                    click(208f, 214f + DefenseScreen.BOARD_Y)
+                    key(Input.Keys.U)
+                    check(simulation.towerAt(208.0, 214.0)?.level == 2)
+                    key(Input.Keys.NUM_2)
+                    click(560f, 346f + DefenseScreen.BOARD_Y)
+                    playConfluenceWave()
+                    key(Input.Keys.NUM_3)
+                    click(428f, 302f + DefenseScreen.BOARD_Y)
+                    playConfluenceWave()
+                    key(Input.Keys.NUM_4)
+                    click(780f, 346f + DefenseScreen.BOARD_Y)
+                    click(208f, 214f + DefenseScreen.BOARD_Y)
+                    key(Input.Keys.E)
+                    playConfluenceWave()
+                    check(simulation.wave == 3 && simulation.hasRearGuard && simulation.useUpperRoute)
+                    check(simulation.canChooseEchoDelay)
+                }
+                336 -> {
+                    val firstShot = checkNotNull(simulation.echoPreviewTicks)
+                    click(605f, 136f)
+                    check(simulation.echoDelayed && simulation.echoPreviewTicks == firstShot + 3 * GameSimulation.UPS)
+                    click(790f, 136f)
+                    check(privateField<Boolean>(screen, "movePending"))
+                    click(208f, 390f + DefenseScreen.BOARD_Y)
+                    check(simulation.towerAt(208.0, 390.0) != null && !simulation.canMoveTower)
+                }
+                337 -> {
+                    writeScreenshot("-confluence-shift")
+                    playConfluenceWave()
+                    check(simulation.waveReports.last().echoHits > 0)
                     screenshotWritten = true
-                    println("Desktop smoke passed: controls, rendering, mission settings, checkpoints, damage panel and Shifting Front.")
+                    println("Desktop smoke passed for controls, rendering, mission settings, checkpoints, damage panel and both Shifting Front maps.")
                     Gdx.app.exit()
                 }
             }
+        }
+
+        private fun playConfluenceWave() {
+            key(Input.Keys.SPACE)
+            check(simulation.state == GameState.RUNNING)
+            repeat(GameSimulation.UPS * 60) {
+                simulation.update()
+                if (simulation.state != GameState.RUNNING) {
+                    check(simulation.state == GameState.PREPARING)
+                    return
+                }
+            }
+            error("Confluence smoke wave exceeded simulation budget")
         }
 
         /** Exercise mission selection and abandonment confirmation before the original regression path. */
