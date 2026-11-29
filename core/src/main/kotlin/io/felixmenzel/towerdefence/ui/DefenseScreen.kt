@@ -630,10 +630,8 @@ class DefenseScreen(
         rect(0f, 638f, WIDTH, 2f, BORDER)
         rect(900f, 80f, 2f, 560f, BORDER)
         text("BRE / TOWER DEFENCE", 24f, 703f, 1.2f, WHITE)
-        val missionTitle = when (simulation.mode) {
-            MissionMode.QUICK -> "QUICK / CORRIDOR"
-            MissionMode.FRONTLINE, MissionMode.CAMPAIGN -> simulation.battleMap.title.uppercase()
-        }
+        val missionTitle = if (simulation.mode == MissionMode.QUICK) "QUICK / CORRIDOR"
+            else simulation.battleMap.title.uppercase()
         text("$missionTitle / ${simulation.difficulty.title.uppercase()}", 25f, 667f, 0.75f, MUTED)
         button("Mission [M]", 250f, 650f, 117f, 30f, scale = 0.8f) { openMissionSetup() }
         stat("GOLD", simulation.gold.toString(), 386f, GOLD)
