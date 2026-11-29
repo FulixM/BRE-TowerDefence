@@ -42,6 +42,7 @@ internal data class MissionCheckpoint(
     val damageRun: Map<TowerType, Double> = emptyMap(),
     val operationRoute: OperationRoute? = null,
     val operationReserveAvailable: Boolean = false,
+    val expansionTiles: List<ExpansionTile> = emptyList(),
 )
 
 internal fun MissionCheckpoint.hasValidFrontlineAndDamage(): Boolean =
@@ -67,6 +68,12 @@ internal fun MissionCheckpoint.hasValidOperation(): Boolean {
     if (map == operationRoute?.map && !operationReserveAvailable && !towerMoved && !echoDelaySpent) return false
     if (wave == mode.waveCount(map)) return echo.armedTowerId == null && echo.impacts.isEmpty() && !echoDelayed
     return true
+}
+
+internal fun MissionCheckpoint.hasValidExpansion(): Boolean {
+    if (mode != MissionMode.EXPANSION) return expansionTiles.isEmpty()
+    return gridPlacement && !elevatedTerrain && expansionTiles.size in (wave - 1).coerceAtLeast(0)..wave &&
+        expansionTiles.size < Expansion.WAVES
 }
 
 internal fun MissionCheckpoint.hasValidReports(): Boolean {
@@ -119,7 +126,8 @@ class MissionSaves(
 }
 
 private object MissionCheckpointCodec {
-    private const val VERSION = 9
+    private const val VERSION = 10
+    private const val OPERATION_VERSION = 9
     private const val BASE_VERSION = 8
     private const val MAX_ENCODED_LENGTH = 1_000_000
     private const val MAX_TOWERS = 512
@@ -161,7 +169,11 @@ private object MissionCheckpointCodec {
     private fun checksum(bytes: ByteArray, length: Int) = CRC32().apply { update(bytes, 0, length) }.value.toInt()
 
     private fun DataOutputStream.writeCheckpoint(checkpoint: MissionCheckpoint) {
-        writeInt(if (checkpoint.mode == MissionMode.OPERATION) VERSION else BASE_VERSION)
+        writeInt(when (checkpoint.mode) {
+            MissionMode.OPERATION -> OPERATION_VERSION
+            MissionMode.EXPANSION -> VERSION
+            else -> BASE_VERSION
+        })
         writeUTF(checkpoint.map.name)
         writeUTF(checkpoint.difficulty.name)
         writeBoolean(checkpoint.seed != null)
@@ -202,9 +214,12 @@ private object MissionCheckpointCodec {
         writeBoolean(checkpoint.echoDelayed)
         writeDamage(checkpoint.damageWave)
         writeDamage(checkpoint.damageRun)
-        if (checkpoint.mode == MissionMode.OPERATION) {
+        if (checkpoint.mode == MissionMode.OPERATION || checkpoint.mode == MissionMode.EXPANSION) {
             writeUTF(checkpoint.operationRoute?.name.orEmpty())
             writeBoolean(checkpoint.operationReserveAvailable)
+        }
+        if (checkpoint.mode == MissionMode.EXPANSION) {
+            writeUTF(checkpoint.expansionTiles.joinToString("") { if (it == ExpansionTile.LOOP) "L" else "S" })
         }
     }
 
@@ -263,6 +278,7 @@ private object MissionCheckpointCodec {
             if (version >= 8) readDamage() else emptyMap(),
             if (version >= 9) readUTF().takeIf { it.isNotEmpty() }?.let(OperationRoute::valueOf) else null,
             version >= 9 && readFlag(),
+            if (version >= 10) readExpansionTiles() else emptyList(),
         )
     }
 
@@ -321,6 +337,18 @@ private object MissionCheckpointCodec {
         return RecordedImpact(delay, damage, shot)
     }
 
+    private fun DataInputStream.readExpansionTiles(): List<ExpansionTile> {
+        val tiles = readUTF()
+        require(tiles.length < Expansion.WAVES)
+        return tiles.map {
+            when (it) {
+                'L' -> ExpansionTile.LOOP
+                'S' -> ExpansionTile.STRAIGHT
+                else -> throw IllegalArgumentException("Unknown expansion tile")
+            }
+        }
+    }
+
     private fun DataInputStream.readFlag(): Boolean {
         val value = readUnsignedByte()
         require(value <= 1)
@@ -342,7 +370,7 @@ private object MissionCheckpointCodec {
         if (useUpperRoute && map.alternatePath == null) return false
         if (nextEnemyId !in 1..Long.MAX_VALUE / 2 || nextTowerId !in 1..Long.MAX_VALUE / 2) return false
 
-        if (!hasValidOperation() || !hasValidFrontlineAndDamage() || lastBuildUndoable && !hasUndoableBuild()) return false
+        if (!hasValidExpansion() || !hasValidOperation() || !hasValidFrontlineAndDamage() || lastBuildUndoable && !hasUndoableBuild()) return false
         val towerIds = towers.map { it.id }.toSet()
         if (towerIds.size != towers.size || echo.armedTowerId?.let { it !in towerIds } == true) return false
         if (towers.any { tower ->

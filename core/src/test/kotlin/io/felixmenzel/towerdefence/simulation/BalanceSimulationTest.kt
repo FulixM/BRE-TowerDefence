@@ -231,6 +231,26 @@ class BalanceSimulationTest {
         }
     }
 
+    @Test
+    fun `both expansion strategies can win with earned gold`() {
+        for (tile in ExpansionTile.entries) {
+            val game = GameSimulation(mode = MissionMode.EXPANSION)
+            playCampaign(game) {
+                if (it.needsExpansion) assertTrue(it.expand(tile).success)
+                val plan = listOf(
+                    Placement(TowerType.RAPID, 604.0, 214.0),
+                    Placement(TowerType.CANNON, 692.0, 346.0),
+                    Placement(TowerType.FROST, 648.0, 214.0),
+                    Placement(TowerType.RAIL, 780.0, 258.0),
+                    Placement(TowerType.RAPID, 824.0, 390.0),
+                    Placement(TowerType.SUNDER, 736.0, 390.0),
+                )
+                fortifyUsing(it, plan)
+            }
+            assertEquals(GameState.WON, game.state, tile.name)
+        }
+    }
+
     private fun playCampaign(prepare: (GameSimulation) -> Unit): GameSimulation =
         playCampaign(GameSimulation(), prepare = prepare)
 

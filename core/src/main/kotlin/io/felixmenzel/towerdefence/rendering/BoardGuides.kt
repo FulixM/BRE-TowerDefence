@@ -16,6 +16,7 @@ internal class BoardGuides(private val shapes: ShapeRenderer) {
 
     fun drawBuildHints(simulation: GameSimulation) {
         for (center in BuildGrid.centers) {
+            if (center.x < simulation.frontierX) continue
             val x = center.x.toFloat()
             val y = center.y.toFloat()
             if (simulation.placementError(center.x, center.y) != null) {

@@ -23,6 +23,7 @@ class GameSimulation(
         require(if (mode == MissionMode.OPERATION) Operation.validStage(battleMap, operationRoute)
             else operationRoute == null)
         require(!initialOperationReserve || operationRoute != null)
+        require(mode != MissionMode.EXPANSION || gridPlacement)
     }
 
     val research = if (ResearchLoadout.appliesTo(mode, seed)) research else ResearchLoadout.EMPTY
@@ -34,7 +35,33 @@ class GameSimulation(
     private val routeWave: Int get() = if (state == GameState.PREPARING) wave + 1 else wave
     val useUpperRoute: Boolean get() = if (mode == MissionMode.FRONTLINE) mode.frontlineUpperRoute(battleMap, routeWave) else selectedUpperRoute
     val hasRearGuard: Boolean get() = waves.getOrNull(routeWave - 1)?.rearGuardSlots?.isNotEmpty() == true
-    val path: List<Waypoint> get() = if (useUpperRoute) checkNotNull(battleMap.alternatePath) else battleMap.path
+    private var expansionRoute = if (mode == MissionMode.EXPANSION) Expansion.route(emptyList()) else emptyList()
+    private var expansionSegments = expansionRoute.zipWithNext()
+    private val mutableExpansionTiles = mutableListOf<ExpansionTile>()
+    val expansionTiles: List<ExpansionTile> = Collections.unmodifiableList(mutableExpansionTiles)
+    val frontierX: Int get() = if (mode == MissionMode.EXPANSION) Expansion.frontier(expansionTiles.size) else 0
+    val needsExpansion: Boolean get() = mode == MissionMode.EXPANSION && state == GameState.PREPARING &&
+        wave in 1 until totalWaves && expansionTiles.size < wave
+
+    fun expand(tile: ExpansionTile): ActionResult {
+        if (!needsExpansion) return ActionResult(false, "Clear a wave before opening another sector")
+        mutableExpansionTiles += tile
+        refreshExpansionRoute()
+        gold += tile.bonusGold
+        lastBuildUndoable = false
+        return ActionResult(true, "${tile.title} opened a new sector")
+    }
+
+    private fun refreshExpansionRoute() {
+        expansionRoute = Expansion.route(expansionTiles)
+        expansionSegments = expansionRoute.zipWithNext()
+    }
+
+    val path: List<Waypoint> get() = when {
+        mode == MissionMode.EXPANSION -> expansionRoute
+        useUpperRoute -> checkNotNull(battleMap.alternatePath)
+        else -> battleMap.path
+    }
     val inactivePath: List<Waypoint>? get() = if (useUpperRoute) battleMap.path else battleMap.alternatePath
     val challenge: RemixChallenge? = seed?.takeIf { it in RemixChallenge.SEED_RANGE }?.let {
         RemixChallenge(battleMap, difficulty, it, elevatedTerrain, gridPlacement)
@@ -224,6 +251,7 @@ class GameSimulation(
 
     fun startWave(): ActionResult {
         if (state != GameState.PREPARING) return ActionResult(false, "Finish the current wave first")
+        if (needsExpansion) return ActionResult(false, "Choose the next sector first")
         lastBuildUndoable = false
         wave++
         eliteActive = eliteOffered
@@ -383,7 +411,9 @@ class GameSimulation(
         if (x < BUILD_MARGIN || x > WORLD_WIDTH - BUILD_MARGIN || y < BUILD_MARGIN || y > WORLD_HEIGHT - BUILD_MARGIN) {
             return "Keep the tower inside the map"
         }
-        for ((start, end) in battleMap.buildSegments) {
+        if (x < frontierX) return "Open this sector before building"
+        val segments = if (mode == MissionMode.EXPANSION) expansionSegments else battleMap.buildSegments
+        for ((start, end) in segments) {
             if (distanceToSegmentSquared(x, y, start, end) < PATH_CLEARANCE * PATH_CLEARANCE) return "Keep the route clear"
         }
         if (mutableTowers.any { (it.x - x) * (it.x - x) + (it.y - y) * (it.y - y) < TOWER_SPACING * TOWER_SPACING }) {
@@ -410,13 +440,13 @@ class GameSimulation(
 
     internal fun checkpoint(): MissionCheckpoint? {
         if (state != GameState.PREPARING && !awaitingOperationAdvance) return null
-        if (operationStage == 0 && wave == 0 && nextTowerId == 1L && !useUpperRoute) return null
+        if (operationStage == 0 && mode != MissionMode.EXPANSION && wave == 0 && nextTowerId == 1L && !useUpperRoute) return null
         return MissionCheckpoint(
             battleMap, difficulty, seed, fieldRank, tremorModule, useUpperRoute,
             tick, wave, gold, lives, kills, leakedEnemies, nextEnemyId, nextTowerId, eliteOffered,
             mutableTowers.map(Tower::checkpoint), echo.checkpoint(), waveReports.toList(), mode, railModule, research, elevatedTerrain, gridPlacement,
             lastBuildUndoable, towerMoved, echoDelaySpent, echoDelayed, damageWave.toMap(), damageRun.toMap(),
-            operationRoute, operationReserveAvailable,
+            operationRoute, operationReserveAvailable, expansionTiles.toList(),
         )
     }
 
@@ -432,6 +462,10 @@ class GameSimulation(
         waveEchoHits = 0
         tick = 0L
         gold = startingGold
+        if (mode == MissionMode.EXPANSION) {
+            mutableExpansionTiles.clear()
+            refreshExpansionRoute()
+        }
         lives = difficulty.startingLives
         wave = 0
         selectedUpperRoute = false
@@ -512,7 +546,7 @@ class GameSimulation(
             25 + wave * 5 + if (elite) ELITE_REWARD else 0
 
         internal fun restore(save: MissionCheckpoint): GameSimulation? {
-            if (!save.hasValidOperation() || !save.hasValidFrontlineAndDamage() || !save.mode.supports(save.map, save.seed) || save.elevatedTerrain && !save.mode.supportsElevation ||
+            if (!save.hasValidExpansion() || !save.hasValidOperation() || !save.hasValidFrontlineAndDamage() || !save.mode.supports(save.map, save.seed) || save.elevatedTerrain && !save.mode.supportsElevation ||
                 save.seed != null && save.gridPlacement && !save.elevatedTerrain || !save.hasValidWave() || save.tick !in 0..Long.MAX_VALUE / 2 ||
                 save.gold < 0 || save.lives !in 1..save.difficulty.startingLives ||
                 save.leaked != save.difficulty.startingLives - save.lives || save.kills < 0 || save.fieldRank < 1 ||
@@ -530,6 +564,10 @@ class GameSimulation(
                 save.railModule, save.research, save.elevatedTerrain, save.gridPlacement,
                 save.operationRoute, save.operationRoute != null && (save.operationReserveAvailable || save.towerMoved || save.echoDelaySpent))
             if (game.tremorModule != save.tremorModule || game.research != save.research) return null
+            if (save.mode == MissionMode.EXPANSION) {
+                game.mutableExpansionTiles.addAll(save.expansionTiles)
+                game.refreshExpansionRoute()
+            }
             var previousTowerId = 0L
             for (tower in save.towers) {
                 if (tower.id <= previousTowerId || tower.id >= save.nextTowerId || tower.level !in 1..Tower.MAX_LEVEL ||

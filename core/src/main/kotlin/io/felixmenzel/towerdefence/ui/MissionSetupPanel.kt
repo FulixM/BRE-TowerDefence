@@ -10,6 +10,7 @@ import io.felixmenzel.towerdefence.simulation.ResearchProgress
 import io.felixmenzel.towerdefence.simulation.TremorModule
 import io.felixmenzel.towerdefence.simulation.Waypoint
 import io.felixmenzel.towerdefence.simulation.MissionMode
+import io.felixmenzel.towerdefence.simulation.Expansion
 import io.felixmenzel.towerdefence.simulation.Operation
 import io.felixmenzel.towerdefence.simulation.OperationRoute
 import io.felixmenzel.towerdefence.ui.DefenseScreen.Companion.BOARD_HEIGHT
@@ -47,6 +48,7 @@ internal fun HudCanvas.drawMissionSetup(
     toggleFrontline: () -> Unit,
     toggleEndless: () -> Unit,
     toggleOperation: () -> Unit,
+    toggleExpansion: () -> Unit,
     cycleModule: () -> Unit,
     toggleRailModule: () -> Unit,
     openWorkshop: () -> Unit,
@@ -65,7 +67,10 @@ internal fun HudCanvas.drawMissionSetup(
         MissionMode.OPERATION -> " / 3 stages"
         else -> " / ${mode.waveCount(pendingMap)} waves"
     }
-    text("${mode.title}$waveLabel / ${pendingMap.title}", 182f, 524f, 0.9f, MUTED, 410f)
+    val mapLabel = if (mode == MissionMode.EXPANSION) Expansion.TITLE else pendingMap.title
+    text("${mode.title}$waveLabel / $mapLabel", 182f, 532f, 0.9f, MUTED, 410f)
+    button(if (mode == MissionMode.EXPANSION) "Campaign" else "Expansion",
+        396f, 496f, 94f, 28f, accent = CYAN, scale = 0.74f, action = toggleExpansion)
     button(if (mode == MissionMode.OPERATION) "Campaign" else "Operation",
         496f, 496f, 108f, 28f, accent = CYAN, scale = 0.76f, action = toggleOperation)
     button(if (mode == MissionMode.FRONTLINE) "Campaign" else "Shifting Front",
@@ -76,15 +81,19 @@ internal fun HudCanvas.drawMissionSetup(
         MissionMode.FRONTLINE -> BattleMap.entries.filter { mode.supports(it, pendingSeed) }
         MissionMode.CAMPAIGN, MissionMode.ENDLESS -> BattleMap.campaignMaps.drop(mapPage * MAPS_PER_PAGE).take(MAPS_PER_PAGE)
         MissionMode.QUICK -> BattleMap.campaignMaps.take(MAPS_PER_PAGE)
+        MissionMode.EXPANSION -> listOf(BattleMap.CORRIDOR)
         MissionMode.OPERATION -> listOf(Operation.opening, OperationRoute.SALT.map, OperationRoute.GLASS.map, Operation.finale)
     }
-    val cardColumns = if (mode == MissionMode.FRONTLINE) maps.size else MAPS_PER_PAGE
+    val cardColumns = if (mode == MissionMode.FRONTLINE || mode == MissionMode.EXPANSION) maps.size else MAPS_PER_PAGE
     val mapGap = 12f
     val mapWidth = (636f - mapGap * (cardColumns - 1)) / cardColumns
     for ((index, map) in maps.withIndex()) {
         val x = 182f + index * (mapWidth + mapGap)
         rect(x, 345f, mapWidth, 145f, BACKGROUND)
-        if (mode == MissionMode.OPERATION) {
+        if (mode == MissionMode.EXPANSION) {
+            text("FRONTIER", x + 12f, 473f, 0.92f, CYAN)
+            text("Choose a sector after each of the first three waves.", x + 12f, 447f, 0.81f, MUTED)
+        } else if (mode == MissionMode.OPERATION) {
             text(map.title, x + 10f, 473f, 0.83f, if (pendingMap == map) CYAN else WHITE)
             val stage = Operation.stage(map)
             text(if (stage == 2) "Stage 2 / choice" else "Stage $stage", x + 10f, 450f, 0.68f, MUTED)
@@ -103,7 +112,7 @@ internal fun HudCanvas.drawMissionSetup(
             }
         }
         map.alternatePath?.let { previewRoute(it, MUTED) }
-        previewRoute(map.path, routeColor)
+        previewRoute(if (mode == MissionMode.EXPANSION) Expansion.route(emptyList()) else map.path, routeColor)
     }
     if (mode == MissionMode.CAMPAIGN || mode == MissionMode.ENDLESS) {
         drawMapPageControls(mapPage, 638f, 307f, selectMapPage)
@@ -130,6 +139,7 @@ internal fun HudCanvas.drawMissionSetup(
     val modeLabel = when {
         mode == MissionMode.ENDLESS -> "Mode / Endless"
         mode == MissionMode.OPERATION -> "Mode / Operation"
+        mode == MissionMode.EXPANSION -> "Mode / Expansion"
         pendingSeed == null -> "Mode / Classic"
         else -> "Mode / Remix"
     }
@@ -140,6 +150,8 @@ internal fun HudCanvas.drawMissionSetup(
     } else if (mode == MissionMode.FRONTLINE) {
         val briefing = if (pendingMap == BattleMap.CONFLUENCE) "Shared choke / W4 shift" else "Two route shifts"
         text(briefing, 374f, 228f, 0.70f, MUTED, 181f)
+    } else if (mode == MissionMode.EXPANSION) {
+        text("Four waves / three sectors", 374f, 228f, 0.70f, MUTED, 181f)
     } else if (mode == MissionMode.OPERATION) {
         text("Six waves per stage", 374f, 228f, 0.70f, MUTED, 181f)
     } else if (mode == MissionMode.ENDLESS) {
