@@ -694,11 +694,60 @@ object DesktopSmokeTest {
                 }
                 371 -> {
                     check(simulation.state == GameState.WON && !simulation.awaitingOperationAdvance)
+                    key(Input.Keys.M)
+                }
+                372 -> {
+                    click(442f, 510f)
+                    check(privateField<MissionMode>(screen, "pendingMode") == MissionMode.EXPANSION)
+                }
+                373 -> click(332f, 184f)
+                374 -> {
+                    check(simulation.mode == MissionMode.EXPANSION && simulation.frontierX == 538)
+                    writeScreenshot("-expansion-start")
+                    key(Input.Keys.NUM_1)
+                    click(604f, 214f + DefenseScreen.BOARD_Y)
+                    check(simulation.towerAt(604.0, 214.0) != null)
+                    clearExpansionWave()
+                }
+                375 -> {
+                    writeScreenshot("-expansion-choice")
+                    click(650f, 249f)
+                    check(!simulation.needsExpansion && simulation.frontierX == 362)
+                }
+                376 -> {
+                    writeScreenshot("-expansion-grown")
+                    clearExpansionWave()
+                }
+                377 -> {
+                    key(Input.Keys.NUM_1)
+                    check(simulation.frontierX == 186)
+                    clearExpansionWave()
+                }
+                378 -> {
+                    key(Input.Keys.NUM_2)
+                    check(simulation.frontierX == 10 && simulation.towers.size == 1)
+                }
+                379 -> {
+                    writeScreenshot("-expansion-complete")
+                    key(Input.Keys.SPACE)
+                    check(simulation.state == GameState.RUNNING && simulation.wave == 4)
                     screenshotWritten = true
-                    println("Desktop smoke passed for campaign, Shifting Front, Endless and Operation.")
+                    println("Desktop smoke passed for campaign, Shifting Front, Endless, Operation and Expansion.")
                     Gdx.app.exit()
                 }
             }
+        }
+
+        private fun clearExpansionWave() {
+            key(Input.Keys.SPACE)
+            check(simulation.state == GameState.RUNNING)
+            repeat(1200) {
+                if (simulation.state == GameState.RUNNING) {
+                    simulation.update()
+                    simulation.enemies.forEach { it.takeDamage(10000.0, piercesArmor = true) }
+                }
+            }
+            check(simulation.needsExpansion)
         }
 
         private fun clearOperationStage() {

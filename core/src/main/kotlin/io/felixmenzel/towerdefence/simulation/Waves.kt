@@ -120,17 +120,18 @@ internal object Waves {
 
 
 enum class MissionMode(val title: String) {
-    CAMPAIGN("Campaign"), QUICK("Quick mission"), FRONTLINE("Shifting Front"), ENDLESS("Endless"), OPERATION("Operation");
+    CAMPAIGN("Campaign"), QUICK("Quick mission"), FRONTLINE("Shifting Front"), ENDLESS("Endless"), OPERATION("Operation"), EXPANSION("Expansion");
 
     fun waveCount(map: BattleMap): Int = when (this) {
         CAMPAIGN -> Waves.total
         ENDLESS -> EndlessWaves.WAVE_LIMIT
         OPERATION -> Operation.WAVES
+        EXPANSION -> Expansion.WAVES
         QUICK -> quickWaves.size
         FRONTLINE -> if (map == BattleMap.CONFLUENCE) 6 else 8
     }
 
-    internal val supportsElevation: Boolean get() = this != QUICK
+    internal val supportsElevation: Boolean get() = this != QUICK && this != EXPANSION
 
     fun startingGold(difficulty: Difficulty): Int = if (this == CAMPAIGN) difficulty.startingGold else 330
 
@@ -138,6 +139,7 @@ enum class MissionMode(val title: String) {
         if (this == QUICK) return quickWaves[wave - 1].plan
         if (this == ENDLESS) return EndlessWaves.plan(wave)
         if (this == OPERATION) return Operation.plan(map, wave)
+        if (this == EXPANSION) return Expansion.plan(wave)
         val plan = Waves.plan(wave, seed, map.takeIf { this == CAMPAIGN })
         // Interleave the rear guard so both routes are active before the main column passes.
         return when {
@@ -153,6 +155,7 @@ enum class MissionMode(val title: String) {
             FRONTLINE -> if (frontlineSwitch(map, wave)) "Front shift" else Waves.name(wave)
             CAMPAIGN -> Waves.name(wave, map)
             ENDLESS -> if (wave % 5 == 0) "Command assault" else null
+            EXPANSION -> if (wave == Expansion.WAVES) "Frontier assault" else null
             OPERATION -> if (map == Operation.finale && wave == Operation.WAVES) "Basin commander" else null
         }
 
@@ -168,6 +171,7 @@ enum class MissionMode(val title: String) {
             CAMPAIGN -> map in BattleMap.campaignMaps
             ENDLESS -> seed == null && map in BattleMap.campaignMaps
             OPERATION -> seed == null && Operation.supports(map)
+            EXPANSION -> seed == null && map == BattleMap.CORRIDOR
             QUICK -> map == BattleMap.CORRIDOR && seed == null
             FRONTLINE -> seed == null && (map == BattleMap.TWIN_LOCKS || map == BattleMap.CONFLUENCE)
         }

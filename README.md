@@ -74,6 +74,21 @@ An unused reserve carries into the finale. Each stage starts with a fresh base,
 330 gold, and an empty grid. The game saves between waves and at stage
 transitions. Field XP is credited when the operation ends.
 
+### Expansion
+
+Choose **Mission → Expansion** to defend the Frontier. The first wave uses
+the sector around your core. After each of the first three waves, open one
+more strip of the map. The enemy entry moves to the new strip, and your towers
+keep their positions. The new strip opens four columns of build squares.
+
+| Sector | Trade-off |
+| --- | --- |
+| Supply Road | A short approach and 45 bonus gold |
+| Switchback | A longer approach and different build squares |
+
+The choice is required before the next wave starts. The game saves the route
+and sectors between waves. Clear wave four to win.
+
 ### Endless
 
 Choose **Mission → Endless**, then pick any of the eight campaign maps. Start

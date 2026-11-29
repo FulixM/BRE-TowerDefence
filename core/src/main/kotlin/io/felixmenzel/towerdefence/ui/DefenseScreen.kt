@@ -13,6 +13,8 @@ import io.felixmenzel.towerdefence.rendering.ScreenFonts
 import io.felixmenzel.towerdefence.rendering.WorldRenderer
 import io.felixmenzel.towerdefence.simulation.ActionResult
 import io.felixmenzel.towerdefence.simulation.BattleMap
+import io.felixmenzel.towerdefence.simulation.Expansion
+import io.felixmenzel.towerdefence.simulation.ExpansionTile
 import io.felixmenzel.towerdefence.simulation.FieldProfile
 import io.felixmenzel.towerdefence.simulation.FixedStepLoop
 import io.felixmenzel.towerdefence.simulation.GameSimulation
@@ -165,6 +167,14 @@ class DefenseScreen(
             }
             if (keycode == Input.Keys.L) {
                 openWaveReport()
+                return true
+            }
+            if (simulation.needsExpansion) {
+                when (keycode) {
+                    Input.Keys.NUM_1 -> chooseExpansion(ExpansionTile.STRAIGHT)
+                    Input.Keys.NUM_2 -> chooseExpansion(ExpansionTile.LOOP)
+                    Input.Keys.R -> restartConfirmation = true
+                }
                 return true
             }
             if (simulation.awaitingOperationAdvance) {
@@ -506,6 +516,9 @@ class DefenseScreen(
         loop.reset()
     }
 
+    private fun mapTitle(map: BattleMap, mode: MissionMode): String =
+        if (mode == MissionMode.EXPANSION) Expansion.TITLE else map.title
+
     private fun campaignMapPage(map: BattleMap): Int =
         BattleMap.campaignMaps.indexOf(map).coerceAtLeast(0) / MAPS_PER_PAGE
 
@@ -586,6 +599,19 @@ class DefenseScreen(
         pendingMapPage = campaignMapPage(pendingMap)
     }
 
+    private fun toggleExpansion() {
+        pendingMode = if (pendingMode == MissionMode.EXPANSION) MissionMode.CAMPAIGN else MissionMode.EXPANSION
+        pendingMap = BattleMap.CORRIDOR
+        pendingMapPage = 0
+        pendingSeed = null
+    }
+
+    private fun chooseExpansion(tile: ExpansionTile) {
+        val result = simulation.expand(tile)
+        report(result)
+        if (result.success) saveCheckpoint(force = true)
+    }
+
     private fun toggleOperation() {
         pendingMode = if (pendingMode == MissionMode.OPERATION) MissionMode.CAMPAIGN else MissionMode.OPERATION
         pendingMap = Operation.opening
@@ -626,8 +652,8 @@ class DefenseScreen(
             } else pendingElevatedTerrain,
             gridPlacement = pendingSeed == null || pendingGridPlacement)
         resetMissionInterface()
-        if (simulation.operationStage > 0) saveCheckpoint(force = true)
-        if (!checkpointError) notify("${pendingMap.title} / ${pendingDifficulty.title}. Build towers, then start wave 1.")
+        if (simulation.operationStage > 0 || simulation.mode == MissionMode.EXPANSION) saveCheckpoint(force = true)
+        if (!checkpointError) notify("${mapTitle(pendingMap, pendingMode)} / ${pendingDifficulty.title}. Build towers, then start wave 1.")
     }
 
     private fun togglePause() {
@@ -657,7 +683,7 @@ class DefenseScreen(
 
     private fun isFinished() = simulation.state == GameState.WON || simulation.state == GameState.LOST
     private fun isModal() = startupMission != null || paused || restartConfirmation || missionSetup ||
-        enemyGuide || reportOpen || isFinished()
+        enemyGuide || reportOpen || isFinished() || simulation.needsExpansion
 
     private fun drawInterface(cursor: Vector2?, previewUpgrade: Boolean) = with(hud) {
         beginFrame(camera.combined, cursor)
@@ -667,15 +693,22 @@ class DefenseScreen(
         rect(0f, 638f, WIDTH, 2f, BORDER)
         rect(900f, 80f, 2f, 560f, BORDER)
         text("BRE / TOWER DEFENCE", 24f, 703f, 1.2f, WHITE)
-        val missionTitle = if (simulation.mode == MissionMode.QUICK) "QUICK / CORRIDOR"
-            else simulation.battleMap.title.uppercase()
+        val missionTitle = when (simulation.mode) {
+            MissionMode.QUICK -> "QUICK / CORRIDOR"
+            MissionMode.EXPANSION -> Expansion.TITLE.uppercase()
+            else -> simulation.battleMap.title.uppercase()
+        }
         text("$missionTitle / ${simulation.difficulty.title.uppercase()}", 25f, 667f, 0.75f, MUTED)
         button("Mission [M]", 250f, 650f, 117f, 30f, scale = 0.8f) { openMissionSetup() }
         stat("GOLD", simulation.gold.toString(), 386f, GOLD)
         stat("BASE", "${simulation.lives} / ${simulation.difficulty.startingLives}", 523f, if (simulation.lives <= 5) RED else CYAN)
         if (simulation.isEndless) stat("ENDLESS WAVE", simulation.wave.toString(), 678f, WHITE)
         else {
-            val label = if (simulation.operationStage > 0) "STAGE ${simulation.operationStage}/3 / WAVE" else "WAVE"
+            val label = when {
+                simulation.operationStage > 0 -> "STAGE ${simulation.operationStage}/3 / WAVE"
+                simulation.mode == MissionMode.EXPANSION -> "EXPANSION WAVE"
+                else -> "WAVE"
+            }
             stat(label, "${simulation.wave} / ${simulation.totalWaves}", 678f, WHITE)
         }
         button(if (doubleSpeed) "2x [F]" else "1x [F]", 835f, 660f, 90f, 40f) { doubleSpeed = !doubleSpeed }
@@ -716,10 +749,11 @@ class DefenseScreen(
         }
         echoStatus?.let { text(it, 335f, 58f, 0.82f, ECHO) }
         text(wavePreview(), 24f, 35f, 0.87f, WHITE, 500f)
-        val nextLabel = if (preparing) "Start wave ${simulation.wave + 1} [Space]" else "${simulation.enemies.size} on route  /  ${simulation.remainingToSpawn} incoming"
+        val nextLabel = if (simulation.needsExpansion) "Choose a sector"
+            else if (preparing) "Start wave ${simulation.wave + 1} [Space]" else "${simulation.enemies.size} on route  /  ${simulation.remainingToSpawn} incoming"
         val hasSwitch = simulation.inactivePath != null
         val startWidth = if (hasSwitch) 188f else 310f
-        button(nextLabel, 565f, 20f, startWidth, 43f, preparing, CYAN, scale = if (hasSwitch) 0.77f else 0.90f) {
+        button(nextLabel, 565f, 20f, startWidth, 43f, preparing && !simulation.needsExpansion, CYAN, scale = if (hasSwitch) 0.77f else 0.90f) {
             startWave()
         }
         if (simulation.mode == MissionMode.FRONTLINE) {
@@ -874,6 +908,7 @@ class DefenseScreen(
                 toggleFrontline = ::toggleFrontline,
                 toggleEndless = ::toggleEndless,
                 toggleOperation = ::toggleOperation,
+                toggleExpansion = ::toggleExpansion,
                 cycleModule = ::cycleModule,
                 toggleRailModule = {
                     if (profile.relayHunterUnlocked) pendingRailModule = when (pendingRailModule) {
@@ -893,6 +928,10 @@ class DefenseScreen(
             )
             return
         }
+        if (simulation.needsExpansion && !missionLaunchConfirmation && !restartConfirmation) {
+            drawExpansionChoice()
+            return
+        }
         if (simulation.awaitingOperationAdvance && !missionLaunchConfirmation && !restartConfirmation) {
             drawOperationAdvance()
             return
@@ -905,7 +944,7 @@ class DefenseScreen(
         when {
             missionLaunchConfirmation -> {
                 title = "REPLACE CURRENT DEFENCE?"
-                subtitle = "Your current towers and progress will be cleared. Launch ${pendingMap.title} / ${pendingDifficulty.title}?"
+                subtitle = "Your current towers and progress will be cleared. Launch ${mapTitle(pendingMap, pendingMode)} / ${pendingDifficulty.title}?"
             }
             restartConfirmation -> {
                 title = "RESTART DEFENCE?"
@@ -936,7 +975,7 @@ class DefenseScreen(
             button("Restart [Enter / R]", 182f, 267f, 300f, 52f, accent = ORANGE) { restart() }
             button("Keep playing [Esc]", 502f, 267f, 300f, 52f) { restartConfirmation = false }
         } else if (isFinished()) {
-            text("${simulation.battleMap.title} / ${simulation.difficulty.title}   |   ${simulation.kills} defeated / ${simulation.leakedEnemies} escaped", 182f, 364f, 0.95f, CYAN, 636f)
+            text("${mapTitle(simulation.battleMap, simulation.mode)} / ${simulation.difficulty.title}   |   ${simulation.kills} defeated / ${simulation.leakedEnemies} escaped", 182f, 364f, 0.95f, CYAN, 636f)
             val xpLabel = if (profileSaveFailed) "Could not save XP" else "+${resultXp ?: 0} XP  /  Field rank ${profile.rank}"
             val unlocked = TowerType.entries.filter { it.requiredRank in (simulation.fieldRank + 1)..profile.rank }
             val unlocks = unlocked.map { it.title }.toMutableList()
@@ -963,6 +1002,31 @@ class DefenseScreen(
             button("Resume [P / Space]", 182f, 267f, 300f, 52f, accent = CYAN) { togglePause() }
             button("Restart mission", 502f, 267f, 300f, 52f) { restartConfirmation = true }
             waveReportButton()
+        }
+    }
+
+    private fun HudCanvas.drawExpansionChoice() {
+        rect(140f, 205f, 720f, 315f, OVERLAY)
+        rect(140f, 516f, 720f, 4f, CYAN)
+        text("EXPAND THE FRONTIER", 182f, 474f, 1.65f, WHITE)
+        text("Choose a new sector before wave ${simulation.wave + 1}. Existing towers stay in place.",
+            182f, 429f, 0.87f, MUTED, 636f)
+        for ((index, tile) in ExpansionTile.entries.withIndex()) {
+            val x = 182f + index * 320f
+            val color = if (tile == ExpansionTile.STRAIGHT) GOLD else CYAN
+            rect(x, 310f, 300f, 88f, BACKGROUND)
+            val extension = Expansion.extension(simulation.expansionTiles.size, tile)
+            val left = simulation.frontierX - Expansion.STRIP_WIDTH
+            for ((from, to) in extension.zipWithNext()) {
+                line(x + 16f + (from.x - left).toFloat() / Expansion.STRIP_WIDTH * 268f,
+                    355f + (from.y - 280.0).toFloat() * 0.25f,
+                    x + 16f + (to.x - left).toFloat() / Expansion.STRIP_WIDTH * 268f,
+                    355f + (to.y - 280.0).toFloat() * 0.25f, 4f, color)
+            }
+            val benefit = if (tile == ExpansionTile.STRAIGHT) "+${tile.bonusGold} gold / short approach"
+                else "Longer route / more time to fire"
+            text(benefit, x + 12f, 301f, 0.79f, color)
+            button("${tile.title} [${index + 1}]", x, 229f, 300f, 49f, accent = color) { chooseExpansion(tile) }
         }
     }
 
@@ -999,11 +1063,13 @@ class DefenseScreen(
         text("CONTINUE DEFENCE?", 182f, 473f, 1.85f, WHITE)
         val mode = if (saved.mode == MissionMode.QUICK) " / Quick"
         else if (saved.mode == MissionMode.OPERATION) " / Operation stage ${saved.operationStage}/3"
+        else if (saved.mode == MissionMode.EXPANSION) " / Expansion"
         else if (saved.mode == MissionMode.ENDLESS) " / Endless"
         else if (saved.mode == MissionMode.FRONTLINE) " / Shifting Front"
         else saved.challenge?.let { " / Remix ${it.seed}" }.orEmpty()
-        text("${saved.battleMap.title} / ${saved.difficulty.title}$mode", 182f, 421f, 1f, MUTED, 636f)
+        text("${mapTitle(saved.battleMap, saved.mode)} / ${saved.difficulty.title}$mode", 182f, 421f, 1f, MUTED, 636f)
         val progress = if (saved.awaitingOperationAdvance) "Stage secured / choose the next battlefield"
+            else if (saved.needsExpansion) "Sector choice pending / wave ${saved.wave + 1}"
             else "Before wave ${saved.wave + 1} / ${saved.lives} lives / ${saved.gold}g"
         text(progress, 182f, 384f, 0.95f, CYAN)
         button("Continue [Enter]", 182f, 267f, 300f, 52f, accent = CYAN) { continueMission() }
