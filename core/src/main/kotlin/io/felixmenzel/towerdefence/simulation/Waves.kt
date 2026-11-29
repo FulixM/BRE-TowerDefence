@@ -120,10 +120,11 @@ internal object Waves {
 
 
 enum class MissionMode(val title: String) {
-    CAMPAIGN("Campaign"), QUICK("Quick mission"), FRONTLINE("Shifting Front");
+    CAMPAIGN("Campaign"), QUICK("Quick mission"), FRONTLINE("Shifting Front"), ENDLESS("Endless");
 
     fun waveCount(map: BattleMap): Int = when (this) {
         CAMPAIGN -> Waves.total
+        ENDLESS -> EndlessWaves.WAVE_LIMIT
         QUICK -> quickWaves.size
         FRONTLINE -> if (map == BattleMap.CONFLUENCE) 6 else 8
     }
@@ -134,6 +135,7 @@ enum class MissionMode(val title: String) {
 
     internal fun plan(map: BattleMap, wave: Int, seed: Int?): WavePlan {
         if (this == QUICK) return quickWaves[wave - 1].plan
+        if (this == ENDLESS) return EndlessWaves.plan(wave)
         val plan = Waves.plan(wave, seed, map.takeIf { this == CAMPAIGN })
         // Interleave the rear guard so both routes are active before the main column passes.
         return when {
@@ -148,14 +150,19 @@ enum class MissionMode(val title: String) {
             QUICK -> quickWaves.getOrNull(wave - 1)?.name
             FRONTLINE -> if (frontlineSwitch(map, wave)) "Front shift" else Waves.name(wave)
             CAMPAIGN -> Waves.name(wave, map)
+            ENDLESS -> if (wave % 5 == 0) "Command assault" else null
         }
 
-    internal fun healthMultiplier(wave: Int): Double =
-        if (this == QUICK) quickWaves[wave - 1].health else Waves.healthMultiplier(wave)
+    internal fun healthMultiplier(wave: Int): Double = when (this) {
+        QUICK -> quickWaves[wave - 1].health
+        ENDLESS -> EndlessWaves.health(wave)
+        else -> Waves.healthMultiplier(wave)
+    }
 
     internal fun supports(map: BattleMap, seed: Int?): Boolean =
         when (this) {
             CAMPAIGN -> map in BattleMap.campaignMaps
+            ENDLESS -> seed == null && map in BattleMap.campaignMaps
             QUICK -> map == BattleMap.CORRIDOR && seed == null
             FRONTLINE -> seed == null && (map == BattleMap.TWIN_LOCKS || map == BattleMap.CONFLUENCE)
         }

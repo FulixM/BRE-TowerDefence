@@ -54,13 +54,27 @@ class GameSimulation(
         private set
     var leakedEnemies = 0
         private set
+    val isEndless = mode == MissionMode.ENDLESS
     val totalWaves = mode.waveCount(battleMap)
+    val clearedWaves: Int get() = if (state == GameState.RUNNING || state == GameState.LOST) wave - 1 else wave
     private val corridorCampaign = mode == MissionMode.CAMPAIGN && battleMap == BattleMap.CORRIDOR
-    private val waves = List(totalWaves) { index ->
+    private val waves = List(if (isEndless) 0 else totalWaves) { index ->
         val number = index + 1
         val plan = mode.plan(battleMap, number, seed)
         if (corridorCampaign && number == Marshal.WAVE) plan.withMarshal() else plan
     }
+    private var endlessPlanWave = 0
+    private var endlessPlan: WavePlan? = null
+
+    private fun planAt(number: Int): WavePlan {
+        if (!isEndless) return waves[number - 1]
+        if (endlessPlanWave != number) {
+            endlessPlan = EndlessWaves.plan(number)
+            endlessPlanWave = number
+        }
+        return checkNotNull(endlessPlan)
+    }
+
     private val bossSlot = if (corridorCampaign) {
         waves[Bastion.WAVE - 1].enemies.indexOfLast { it == EnemyType.ARMORED }
     } else -1
@@ -87,8 +101,8 @@ class GameSimulation(
     var eliteActive = false
         private set
     val canOfferElite: Boolean get() = mode == MissionMode.CAMPAIGN && state == GameState.PREPARING && wave + 1 == ELITE_WAVE
-    val waveReward: Int get() = rewardFor(wave, eliteActive)
-    val nextWaveReward: Int get() = rewardFor(wave + 1, eliteOffered)
+    val waveReward: Int get() = rewardFor(if (isEndless) wave.coerceAtMost(20) else wave, eliteActive)
+    val nextWaveReward: Int get() = rewardFor(if (isEndless) (wave + 1).coerceAtMost(20) else wave + 1, eliteOffered)
     private var waveLeaks = 0
     private var waveEchoHits = 0
     val nextWaveDescription: String get() = waveDescription((wave + 1).coerceAtMost(totalWaves))
@@ -135,7 +149,7 @@ class GameSimulation(
 
         if (remainingToSpawn > 0 && tick >= nextSpawnTick) {
             spawnEnemy()
-            nextSpawnTick = tick + waves[wave - 1].intervals[spawnedThisWave - 1]
+            nextSpawnTick = tick + planAt(wave).intervals[spawnedThisWave - 1]
         }
         for (enemy in mutableEnemies) enemy.update(STEP_SECONDS)
         collectDefeatedEnemies()
@@ -172,6 +186,7 @@ class GameSimulation(
     }
 
     private fun recordWave(cleared: Boolean) {
+        if (isEndless && mutableWaveReports.size == TOTAL_WAVES) mutableWaveReports.removeAt(0)
         mutableWaveReports += WaveReport(wave, waveLeaks, waveEchoHits, eliteActive, cleared)
     }
 
@@ -197,7 +212,7 @@ class GameSimulation(
         if (echoDelayed) echoDelaySpent = true
         echoDelayed = false
         spawnedThisWave = 0
-        remainingToSpawn = waves[wave - 1].enemies.size
+        remainingToSpawn = planAt(wave).enemies.size
         nextSpawnTick = tick + 1L
         state = GameState.RUNNING
         return ActionResult(true, "Wave $wave incoming")
@@ -351,7 +366,7 @@ class GameSimulation(
     }
 
     fun hasCommanders(waveNumber: Int): Boolean =
-        waves.getOrNull(waveNumber - 1)?.commanderSlots?.isNotEmpty() == true
+        waveNumber in 1..totalWaves && planAt(waveNumber).commanderSlots.isNotEmpty()
 
     fun waveName(waveNumber: Int): String? =
         when {
@@ -363,7 +378,7 @@ class GameSimulation(
     fun waveDescription(waveNumber: Int): String {
         require(waveNumber in 1..totalWaves)
         return if (waveNumber == Bastion.WAVE && bossWaveDescription != null) bossWaveDescription
-        else waves[waveNumber - 1].description
+        else planAt(waveNumber).description
     }
 
     internal fun checkpoint(): MissionCheckpoint? {
@@ -411,7 +426,7 @@ class GameSimulation(
     private fun canManageTowers() = state == GameState.PREPARING || state == GameState.RUNNING
 
     private fun spawnEnemy() {
-        val plan = waves[wave - 1]
+        val plan = planAt(wave)
         val type = plan.enemies[spawnedThisWave]
         val elite = eliteActive && spawnedThisWave < ELITE_COUNT
         val boss = wave == Bastion.WAVE && spawnedThisWave == bossSlot
@@ -432,7 +447,11 @@ class GameSimulation(
         }
         val health = type.baseHealth * mode.healthMultiplier(wave) * difficulty.healthMultiplier * healthFactor
         val relays = if (marshal) mutableEnemies.filter { it.isMarshalRelay } else null
-        val speed = if (relay) EnemyType.ARMORED.baseSpeed else type.baseSpeed
+        val speed = when {
+            relay -> EnemyType.ARMORED.baseSpeed
+            isEndless -> type.baseSpeed * EndlessWaves.speed(wave)
+            else -> type.baseSpeed
+        }
         val route = if (spawnedThisWave in plan.rearGuardSlots) checkNotNull(inactivePath) else path
         mutableEnemies += Enemy(nextEnemyId++, route, speed, health, type,
             isElite = elite, isBoss = boss || marshal, isCommander = isCommander, escortCommander = escortCommander,
@@ -470,14 +489,11 @@ class GameSimulation(
                 save.useUpperRoute && save.map.alternatePath == null || save.eliteOffered && (save.mode != MissionMode.CAMPAIGN || save.wave + 1 != ELITE_WAVE)
             ) return null
 
-            val resolvedEnemies = (1..save.wave).sumOf { save.mode.plan(save.map, it, save.seed).enemies.size }
+            val resolvedEnemies = if (save.mode == MissionMode.ENDLESS) EndlessWaves.resolvedEnemies(save.wave)
+                else (1..save.wave).sumOf { save.mode.plan(save.map, it, save.seed).enemies.size }
             if (save.kills != resolvedEnemies - save.leaked || save.nextEnemyId != resolvedEnemies + 1L ||
                 save.nextTowerId <= 0L || save.nextTowerId > Long.MAX_VALUE / 2 ||
-                save.reports.size != save.wave || save.reports.sumOf { it.leaked } != save.leaked ||
-                save.reports.withIndex().any { (index, report) ->
-                    report.wave != index + 1 || !report.cleared || report.leaked < 0 || report.echoHits < 0 ||
-                        report.elite && (save.mode != MissionMode.CAMPAIGN || report.wave != ELITE_WAVE)
-                }
+                !save.hasValidReports()
             ) return null
 
             val game = GameSimulation(save.map, save.difficulty, save.seed, save.fieldRank, save.tremorModule, save.mode,

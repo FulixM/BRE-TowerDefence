@@ -633,8 +633,38 @@ object DesktopSmokeTest {
                 }
                 359 -> {
                     writeScreenshot("-iron-basin")
+                    key(Input.Keys.M)
+                }
+                360 -> {
+                    click(760f, 510f)
+                    check(privateField<MissionMode>(screen, "pendingMode") == MissionMode.ENDLESS)
+                    check(privateField<Int?>(screen, "pendingSeed") == null)
+                }
+                361 -> {
+                    writeScreenshot("-endless-setup")
+                    click(332f, 184f)
+                }
+                362 -> key(Input.Keys.ENTER)
+                363 -> {
+                    check(simulation.isEndless && simulation.battleMap == BattleMap.IRON_BASIN)
+                    key(Input.Keys.SPACE)
+                    check(simulation.wave == 1 && simulation.remainingToSpawn == 10)
+                    repeat(600) {
+                        if (simulation.state == GameState.RUNNING) {
+                            simulation.update()
+                            simulation.enemies.forEach { it.takeDamage(10000.0) }
+                        }
+                    }
+                    check(simulation.state == GameState.PREPARING && simulation.clearedWaves == 1)
+                    // Starting the next wave saves the latest cleared wave and its record.
+                    key(Input.Keys.SPACE)
+                    check(simulation.wave == 2 && simulation.remainingToSpawn == 12)
+                    check(Gdx.app.getPreferences(PROFILE_NAME).getString("remix.ENDLESS-I-N").startsWith("1,"))
+                }
+                364 -> {
+                    writeScreenshot("-endless")
                     screenshotWritten = true
-                    println("Desktop smoke passed for controls, rendering, checkpoints, Shifting Front and the four new campaign maps.")
+                    println("Desktop smoke passed for campaign, Shifting Front and Endless.")
                     Gdx.app.exit()
                 }
             }

@@ -59,6 +59,18 @@ Quick missions and missions resumed from older saves retain their original terra
 
 Choose **Quick mission / 6 waves** in Mission Setup for a fixed 330-gold start and mixed squads on The Corridor. Quick missions have separate local bests for each difficulty.
 
+### Endless
+
+Choose **Mission → Endless**, then pick any of the eight campaign maps. Start
+with 330 gold and hold the core as long as you can. Enemy health grows by 28%
+per wave through the playable range. More enemies spawn with shorter gaps,
+they move faster, and a Commander leads every fifth wave. Wave clear bonuses
+stop increasing after wave 20.
+
+The game saves between waves and tracks the highest cleared wave separately
+for each map and difficulty. The wave report shows the last 20 waves. Endless
+uses the standard tower roster and awards field XP at the end of a run.
+
 Once a **Cannon** reaches level 3, you can specialize it once. Wide trades firing rate for splash radius. Rapid fires more often with a smaller blast. Echoes retain each shot's recorded radius.
 
 Before wave 8, opt into **Elite [B]** to face three opening enemies with 60% more health. Yellow brackets mark Elites. Clearing that wave awards 90 extra gold.

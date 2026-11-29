@@ -10,6 +10,16 @@ For current values, see [Tower.kt](../core/src/main/kotlin/io/felixmenzel/towerd
 
 The reference plans use public commands and earned gold. They build in a fixed order between waves, then upgrade in construction order. The short Switchback probe stops after four towers and continues buying upgrades. Each wave has a simulated timeout.
 
+## Endless
+
+Enemy health multiplies by 1.28 per wave during ordinary play. Spawn gaps
+shrink from 48 ticks to a floor of 14 ticks. The roster grows from 10 to 70
+enemies per wave, and a Commander appears every fifth wave.
+
+A 13-tower mixed defence on The Corridor on Normal kept all 20 lives through
+wave 9. It finished wave 11 with eight lives and fell in wave 12. Towers and
+upgrades used only starting gold and combat earnings.
+
 ## Shifting Front on Twin Locks
 
 Two rear guards use the previous route in each shift. They spawn 5th and 9th in wave 3, then 6th and 10th in wave 6. The total enemy roster and spawn cadence stay the same.

@@ -44,9 +44,9 @@ data class RemixScore(val cleared: Int, val lives: Int, val kills: Int) : Compar
     internal fun encode() = "$cleared,$lives,$kills"
 
     companion object {
-        internal fun decode(value: String): RemixScore? {
+        internal fun decode(value: String, limit: Int = Waves.total): RemixScore? {
             val fields = value.split(',').map { it.toIntOrNull() ?: return null }
-            if (fields.size != 3 || fields.any { it < 0 } || fields[0] > Waves.total) return null
+            if (fields.size != 3 || fields.any { it < 0 } || fields[0] > limit) return null
             return RemixScore(fields[0], fields[1], fields[2])
         }
     }
@@ -61,6 +61,11 @@ class RemixRecords(
 
     internal fun quickBest(difficulty: Difficulty): RemixScore? = best(quickKey(difficulty, gridPlacement = true))
 
+    internal fun endlessBest(map: BattleMap, difficulty: Difficulty): RemixScore? =
+        RemixScore.decode(load(endlessKey(map, difficulty)), EndlessWaves.WAVE_LIMIT)
+
+    private fun endlessKey(map: BattleMap, difficulty: Difficulty) = "ENDLESS-${map.code}-${difficulty.code}"
+
     private fun best(key: String): RemixScore? = RemixScore.decode(load(key))
 
     private fun quickKey(difficulty: Difficulty, gridPlacement: Boolean) = "QUICK${if (gridPlacement) 2 else 1}-${difficulty.code}"
@@ -72,14 +77,19 @@ class RemixRecords(
     }
 
     internal fun improvedRecord(game: GameSimulation): Pair<String, String>? {
-        val key = if (game.mode == MissionMode.QUICK) quickKey(game.difficulty, game.gridPlacement) else game.challenge?.code ?: return null
-        val cleared = when (game.state) {
-            GameState.WON -> game.wave
-            GameState.LOST -> game.wave - 1
-            else -> return null
+        val key = when (game.mode) {
+            MissionMode.ENDLESS -> endlessKey(game.battleMap, game.difficulty)
+            MissionMode.QUICK -> quickKey(game.difficulty, game.gridPlacement)
+            else -> game.challenge?.code ?: return null
         }
+        val cleared = when (game.state) {
+            GameState.WON, GameState.LOST -> game.clearedWaves
+            GameState.PREPARING -> if (game.isEndless && game.wave > 0) game.wave else return null
+            GameState.RUNNING -> return null
+        }
+        if (game.isEndless && cleared == 0) return null
         val score = RemixScore(cleared, game.lives, game.kills)
-        val previous = best(key)
+        val previous = if (game.isEndless) endlessBest(game.battleMap, game.difficulty) else best(key)
         if (previous != null && score <= previous) return null
         return key to score.encode()
     }

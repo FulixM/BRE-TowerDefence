@@ -43,6 +43,7 @@ internal fun HudCanvas.drawMissionSetup(
     reroll: () -> Unit,
     toggleQuick: () -> Unit,
     toggleFrontline: () -> Unit,
+    toggleEndless: () -> Unit,
     cycleModule: () -> Unit,
     toggleRailModule: () -> Unit,
     openWorkshop: () -> Unit,
@@ -56,13 +57,15 @@ internal fun HudCanvas.drawMissionSetup(
     text("MISSION SETUP", 182f, 559f, 1.65f, WHITE)
     button("Workshop / ${research.available} RP", 610f, 530f, 192f, 37f, scale = 0.82f, accent = CYAN,
         action = openWorkshop)
-    text("${mode.title} / ${mode.waveCount(pendingMap)} waves / ${pendingMap.title}",
-        182f, 524f, 0.9f, MUTED, 410f)
-    button(if (mode == MissionMode.FRONTLINE) "Switch to Campaign" else "Shifting Front",
-        610f, 496f, 192f, 28f, accent = CYAN, scale = 0.76f, action = toggleFrontline)
+    val waveLabel = if (mode == MissionMode.ENDLESS) "" else " / ${mode.waveCount(pendingMap)} waves"
+    text("${mode.title}$waveLabel / ${pendingMap.title}", 182f, 524f, 0.9f, MUTED, 410f)
+    button(if (mode == MissionMode.FRONTLINE) "Campaign" else "Shifting Front",
+        610f, 496f, 102f, 28f, accent = CYAN, scale = 0.72f, action = toggleFrontline)
+    button(if (mode == MissionMode.ENDLESS) "Campaign" else "Endless",
+        718f, 496f, 84f, 28f, accent = CYAN, scale = 0.76f, action = toggleEndless)
     val maps = when (mode) {
         MissionMode.FRONTLINE -> BattleMap.entries.filter { mode.supports(it, pendingSeed) }
-        MissionMode.CAMPAIGN -> BattleMap.campaignMaps.drop(mapPage * MAPS_PER_PAGE).take(MAPS_PER_PAGE)
+        MissionMode.CAMPAIGN, MissionMode.ENDLESS -> BattleMap.campaignMaps.drop(mapPage * MAPS_PER_PAGE).take(MAPS_PER_PAGE)
         MissionMode.QUICK -> BattleMap.campaignMaps.take(MAPS_PER_PAGE)
     }
     val cardColumns = if (mode == MissionMode.FRONTLINE) maps.size else MAPS_PER_PAGE
@@ -86,7 +89,7 @@ internal fun HudCanvas.drawMissionSetup(
         map.alternatePath?.let { previewRoute(it, MUTED) }
         previewRoute(map.path, routeColor)
     }
-    if (mode == MissionMode.CAMPAIGN) {
+    if (mode == MissionMode.CAMPAIGN || mode == MissionMode.ENDLESS) {
         drawMapPageControls(mapPage, 638f, 307f, selectMapPage)
         val briefing = when (pendingMap) {
             BattleMap.EMBER_RIDGE -> "Cover multiple bends from the ridges."
@@ -108,13 +111,20 @@ internal fun HudCanvas.drawMissionSetup(
     text("$gold gold / ${pendingDifficulty.startingLives} base lives / Enemy health ${pendingDifficulty.healthMultiplier}x",
         182f, 249f, 0.78f, CYAN, 636f)
     val quick = mode == MissionMode.QUICK
-    button(if (pendingSeed == null) "Mode / Classic" else "Mode / Remix", 182f, 210f, 178f, 24f,
+    val modeLabel = when {
+        mode == MissionMode.ENDLESS -> "Mode / Endless"
+        pendingSeed == null -> "Mode / Classic"
+        else -> "Mode / Remix"
+    }
+    button(modeLabel, 182f, 210f, 178f, 24f,
         enabled = mode == MissionMode.CAMPAIGN, accent = if (pendingSeed == null) BORDER else CYAN, scale = 0.75f, action = toggleRemix)
     if (pendingSeed != null) {
         button("Reroll seed $pendingSeed", 370f, 210f, 182f, 24f, scale = 0.75f, action = reroll)
     } else if (mode == MissionMode.FRONTLINE) {
         val briefing = if (pendingMap == BattleMap.CONFLUENCE) "Shared choke / W4 shift" else "Two route shifts"
         text(briefing, 374f, 228f, 0.70f, MUTED, 181f)
+    } else if (mode == MissionMode.ENDLESS) {
+        text("Health +28% per wave", 374f, 228f, 0.70f, MUTED, 181f)
     } else if (quick) {
         text("Mixed squads on The Corridor.", 374f, 228f, 0.75f, MUTED)
     } else {
@@ -127,7 +137,7 @@ internal fun HudCanvas.drawMissionSetup(
     button("Paste Remix code", 182f, 128f, 142f, 24f, scale = 0.76f, action = importCode)
     button("Copy code", 334f, 128f, 103f, 24f, enabled = pendingSeed != null, scale = 0.76f, action = copyCode)
     val bestLabel = best?.let { "Best: ${it.cleared} waves / ${it.lives} lives / ${it.kills} kills" }
-    if (quick || pendingSeed != null) text(bestLabel ?: "No local best yet", 453f, 146f, 0.78f, CYAN, 346f)
+    if (quick || mode == MissionMode.ENDLESS || pendingSeed != null) text(bestLabel ?: "No local best yet", 453f, 146f, 0.78f, CYAN, 346f)
     if (feedback.isNotEmpty()) text(feedback, 453f, 126f, 0.74f, if (feedbackError) RED else WHITE, 346f)
     if (rank >= TremorModule.REQUIRED_RANK) {
         button("Tremor / ${module.title}", 182f, 92f, 180f, 25f, scale = 0.76f, action = cycleModule)
