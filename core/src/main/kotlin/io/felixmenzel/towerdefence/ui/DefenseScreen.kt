@@ -264,6 +264,7 @@ class DefenseScreen(
         try {
             saves.save(checkpoint)
             hasCheckpoint = true
+            if (simulation.isEndless) records.submit(simulation)
             checkpointError = false
         } catch (failure: RuntimeException) {
             Gdx.app.error("Mission", "Unable to save the defence", failure)
@@ -556,6 +557,13 @@ class DefenseScreen(
         }
     }
 
+    private fun toggleEndless() {
+        pendingMode = if (pendingMode == MissionMode.ENDLESS) MissionMode.CAMPAIGN else MissionMode.ENDLESS
+        if (pendingMap !in BattleMap.campaignMaps) pendingMap = BattleMap.CORRIDOR
+        pendingSeed = null
+        pendingMapPage = campaignMapPage(pendingMap)
+    }
+
     private fun updateResearch(updated: ResearchProgress, message: String) {
         workshopMessage = try {
             persistResearch(updated)
@@ -630,7 +638,8 @@ class DefenseScreen(
         button("Mission [M]", 250f, 650f, 117f, 30f, scale = 0.8f) { openMissionSetup() }
         stat("GOLD", simulation.gold.toString(), 386f, GOLD)
         stat("BASE", "${simulation.lives} / ${simulation.difficulty.startingLives}", 523f, if (simulation.lives <= 5) RED else CYAN)
-        stat("WAVE", "${simulation.wave} / ${simulation.totalWaves}", 678f, WHITE)
+        if (simulation.isEndless) stat("ENDLESS WAVE", simulation.wave.toString(), 678f, WHITE)
+        else stat("WAVE", "${simulation.wave} / ${simulation.totalWaves}", 678f, WHITE)
         button(if (doubleSpeed) "2x [F]" else "1x [F]", 835f, 660f, 90f, 40f) { doubleSpeed = !doubleSpeed }
         button("Pause [P]", 938f, 660f, 112f, 40f) { togglePause() }
         button("Restart [R]", 1063f, 660f, 113f, 40f) { restartConfirmation = true }
@@ -740,6 +749,7 @@ class DefenseScreen(
                 } else "Bastion must fall before the core. Build near the two marked damage windows."
             }
             simulation.hasCommanders(briefedWave) -> "Green links mark protected escorts. Take out their commander to remove the protection."
+            simulation.isEndless && preparing -> "Enemies gain health, speed and numbers. Commanders arrive every fifth wave."
             simulation.wave == 0 -> message
             else -> "Open the enemy guide [G] to check enemy abilities and counters."
         }
@@ -783,7 +793,7 @@ class DefenseScreen(
             return
         }
         if (reportOpen) {
-            drawWaveReport(simulation.waveReports, simulation.totalWaves, ::closeWaveReport)
+            drawWaveReport(simulation, ::closeWaveReport)
             return
         }
         if (enemyGuide) {
@@ -794,7 +804,11 @@ class DefenseScreen(
             drawMissionSetup(
                 pendingMap, pendingDifficulty, pendingSeed, pendingMode, pendingMapPage,
                 pendingModule, profile.rank, pendingRailModule, profile.relayHunterUnlocked, profile.research,
-                if (pendingMode == MissionMode.QUICK) records.quickBest(pendingDifficulty) else pendingChallenge()?.let(records::best),
+                when (pendingMode) {
+                    MissionMode.QUICK -> records.quickBest(pendingDifficulty)
+                    MissionMode.ENDLESS -> records.endlessBest(pendingMap, pendingDifficulty)
+                    else -> pendingChallenge()?.let(records::best)
+                },
                 setupFeedback, setupError,
                 selectMap = { if (pendingMode.supports(it, pendingSeed)) pendingMap = it },
                 selectMapPage = { pendingMapPage = it },
@@ -815,6 +829,7 @@ class DefenseScreen(
                 },
                 toggleQuick = ::toggleQuickMission,
                 toggleFrontline = ::toggleFrontline,
+                toggleEndless = ::toggleEndless,
                 cycleModule = ::cycleModule,
                 toggleRailModule = {
                     if (profile.relayHunterUnlocked) pendingRailModule = when (pendingRailModule) {
@@ -855,6 +870,7 @@ class DefenseScreen(
             simulation.state == GameState.LOST -> {
                 title = "BASE OVERRUN"
                 subtitle = if (simulation.bossBreached) "${simulation.waveName(simulation.wave)} reached the core. Build near the marked damage windows."
+                    else if (simulation.isEndless) "You cleared ${simulation.clearedWaves} waves before the core fell."
                     else "You reached wave ${simulation.wave}. Rebuild, mix your towers and try again."
             }
             else -> {
@@ -883,8 +899,11 @@ class DefenseScreen(
             text(if (unlockLabel.isEmpty()) xpLabel else "$xpLabel  /  Unlocked $unlockLabel",
                 182f, 336f, 0.92f, GOLD, 636f)
             if (gainedResearch > 0) text("+$gainedResearch research / open Workshop in Mission Setup", 182f, 252f, 0.78f, CYAN)
-            if (newRemixBest) {
-                val mode = if (simulation.mode == MissionMode.QUICK) "Quick mission" else "Remix"
+            if (simulation.isEndless) {
+                val best = records.endlessBest(simulation.battleMap, simulation.difficulty)?.cleared ?: 0
+                text("Local best / $best waves cleared", 182f, 252f, 0.87f, CYAN)
+            } else if (newRemixBest) {
+                val mode = if (simulation.mode == MissionMode.CAMPAIGN) "Remix" else simulation.mode.title
                 text("New local best / $mode", 182f, 252f, 0.87f, CYAN)
             }
             button("Retry mission [Enter / R]", 182f, 267f, 300f, 52f, accent = CYAN) { restart() }
@@ -907,6 +926,7 @@ class DefenseScreen(
         rect(140f, 516f, 720f, 4f, CYAN)
         text("CONTINUE DEFENCE?", 182f, 473f, 1.85f, WHITE)
         val mode = if (saved.mode == MissionMode.QUICK) " / Quick"
+        else if (saved.mode == MissionMode.ENDLESS) " / Endless"
         else if (saved.mode == MissionMode.FRONTLINE) " / Shifting Front"
         else saved.challenge?.let { " / Remix ${it.seed}" }.orEmpty()
         text("${saved.battleMap.title} / ${saved.difficulty.title}$mode", 182f, 421f, 1f, MUTED, 636f)

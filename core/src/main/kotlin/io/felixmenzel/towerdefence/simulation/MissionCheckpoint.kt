@@ -49,6 +49,17 @@ internal fun MissionCheckpoint.hasValidFrontlineAndDamage(): Boolean =
         damageRun.values.all { it.isFinite() && it > 0.0 } &&
         damageWave.all { (type, amount) -> amount.isFinite() && amount > 0.0 && amount <= (damageRun[type] ?: 0.0) }
 
+internal fun MissionCheckpoint.hasValidReports(): Boolean {
+    val count = wave.coerceAtMost(GameSimulation.TOTAL_WAVES)
+    if (reports.size != count) return false
+    if (reports.withIndex().any { (index, report) ->
+            report.wave != wave - count + index + 1 || !report.cleared || report.leaked < 0 || report.echoHits < 0 ||
+                report.elite && (mode != MissionMode.CAMPAIGN || report.wave != GameSimulation.ELITE_WAVE)
+        }) return false
+    val reportedLeaks = reports.sumOf { it.leaked.toLong() }
+    return if (wave > count) reportedLeaks <= leaked else reportedLeaks == leaked.toLong()
+}
+
 internal fun MissionCheckpoint.hasUndoableBuild(): Boolean {
     val tower = towers.lastOrNull() ?: return false
     return tower.id == nextTowerId - 1L && tower.level == 1 && tower.priority == TargetPriority.FIRST &&
@@ -316,10 +327,7 @@ private object MissionCheckpointCodec {
             }
         ) return false
 
-        if (reports.size != wave || reports.withIndex().any { (index, report) ->
-                report.wave != index + 1 || !report.cleared || report.leaked < 0 || report.echoHits < 0
-            }
-        ) return false
+        if (!hasValidReports()) return false
         if (echo.impacts.zipWithNext().any { (first, next) -> first.delay > next.delay }) return false
         return echo.impacts.all { impact ->
             val shot = impact.shot
