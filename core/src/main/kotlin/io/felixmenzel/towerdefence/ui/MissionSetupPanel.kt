@@ -10,6 +10,8 @@ import io.felixmenzel.towerdefence.simulation.ResearchProgress
 import io.felixmenzel.towerdefence.simulation.TremorModule
 import io.felixmenzel.towerdefence.simulation.Waypoint
 import io.felixmenzel.towerdefence.simulation.MissionMode
+import io.felixmenzel.towerdefence.simulation.Operation
+import io.felixmenzel.towerdefence.simulation.OperationRoute
 import io.felixmenzel.towerdefence.ui.DefenseScreen.Companion.BOARD_HEIGHT
 import io.felixmenzel.towerdefence.ui.DefenseScreen.Companion.BOARD_WIDTH
 import io.felixmenzel.towerdefence.ui.HudPalette.BACKGROUND
@@ -44,6 +46,7 @@ internal fun HudCanvas.drawMissionSetup(
     toggleQuick: () -> Unit,
     toggleFrontline: () -> Unit,
     toggleEndless: () -> Unit,
+    toggleOperation: () -> Unit,
     cycleModule: () -> Unit,
     toggleRailModule: () -> Unit,
     openWorkshop: () -> Unit,
@@ -57,8 +60,14 @@ internal fun HudCanvas.drawMissionSetup(
     text("MISSION SETUP", 182f, 559f, 1.65f, WHITE)
     button("Workshop / ${research.available} RP", 610f, 530f, 192f, 37f, scale = 0.82f, accent = CYAN,
         action = openWorkshop)
-    val waveLabel = if (mode == MissionMode.ENDLESS) "" else " / ${mode.waveCount(pendingMap)} waves"
+    val waveLabel = when (mode) {
+        MissionMode.ENDLESS -> ""
+        MissionMode.OPERATION -> " / 3 stages"
+        else -> " / ${mode.waveCount(pendingMap)} waves"
+    }
     text("${mode.title}$waveLabel / ${pendingMap.title}", 182f, 524f, 0.9f, MUTED, 410f)
+    button(if (mode == MissionMode.OPERATION) "Campaign" else "Operation",
+        496f, 496f, 108f, 28f, accent = CYAN, scale = 0.76f, action = toggleOperation)
     button(if (mode == MissionMode.FRONTLINE) "Campaign" else "Shifting Front",
         610f, 496f, 102f, 28f, accent = CYAN, scale = 0.72f, action = toggleFrontline)
     button(if (mode == MissionMode.ENDLESS) "Campaign" else "Endless",
@@ -67,6 +76,7 @@ internal fun HudCanvas.drawMissionSetup(
         MissionMode.FRONTLINE -> BattleMap.entries.filter { mode.supports(it, pendingSeed) }
         MissionMode.CAMPAIGN, MissionMode.ENDLESS -> BattleMap.campaignMaps.drop(mapPage * MAPS_PER_PAGE).take(MAPS_PER_PAGE)
         MissionMode.QUICK -> BattleMap.campaignMaps.take(MAPS_PER_PAGE)
+        MissionMode.OPERATION -> listOf(Operation.opening, OperationRoute.SALT.map, OperationRoute.GLASS.map, Operation.finale)
     }
     val cardColumns = if (mode == MissionMode.FRONTLINE) maps.size else MAPS_PER_PAGE
     val mapGap = 12f
@@ -74,8 +84,14 @@ internal fun HudCanvas.drawMissionSetup(
     for ((index, map) in maps.withIndex()) {
         val x = 182f + index * (mapWidth + mapGap)
         rect(x, 345f, mapWidth, 145f, BACKGROUND)
-        button(map.title, x, 440f, mapWidth, 42f, enabled = mode.supports(map, pendingSeed),
-            accent = if (pendingMap == map) CYAN else BORDER) { selectMap(map) }
+        if (mode == MissionMode.OPERATION) {
+            text(map.title, x + 10f, 473f, 0.83f, if (pendingMap == map) CYAN else WHITE)
+            val stage = Operation.stage(map)
+            text(if (stage == 2) "Stage 2 / choice" else "Stage $stage", x + 10f, 450f, 0.68f, MUTED)
+        } else {
+            button(map.title, x, 440f, mapWidth, 42f, enabled = mode.supports(map, pendingSeed),
+                accent = if (pendingMap == map) CYAN else BORDER) { selectMap(map) }
+        }
         // Draw the preview from the mission route.
         val routeColor = if (pendingMap == map) CYAN else BORDER
         fun previewRoute(path: List<Waypoint>, color: Color) {
@@ -113,6 +129,7 @@ internal fun HudCanvas.drawMissionSetup(
     val quick = mode == MissionMode.QUICK
     val modeLabel = when {
         mode == MissionMode.ENDLESS -> "Mode / Endless"
+        mode == MissionMode.OPERATION -> "Mode / Operation"
         pendingSeed == null -> "Mode / Classic"
         else -> "Mode / Remix"
     }
@@ -123,6 +140,8 @@ internal fun HudCanvas.drawMissionSetup(
     } else if (mode == MissionMode.FRONTLINE) {
         val briefing = if (pendingMap == BattleMap.CONFLUENCE) "Shared choke / W4 shift" else "Two route shifts"
         text(briefing, 374f, 228f, 0.70f, MUTED, 181f)
+    } else if (mode == MissionMode.OPERATION) {
+        text("Six waves per stage", 374f, 228f, 0.70f, MUTED, 181f)
     } else if (mode == MissionMode.ENDLESS) {
         text("Health +28% per wave", 374f, 228f, 0.70f, MUTED, 181f)
     } else if (quick) {

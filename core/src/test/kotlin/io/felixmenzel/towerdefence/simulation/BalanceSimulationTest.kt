@@ -1,6 +1,7 @@
 package io.felixmenzel.towerdefence.simulation
 
 import kotlin.test.Test
+import kotlin.test.assertNotNull
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
@@ -214,6 +215,19 @@ class BalanceSimulationTest {
             assertEquals(game.totalWaves, game.wave, map.title)
             assertTrue(game.useUpperRoute)
             assertTrue(game.lives > 0, map.title)
+        }
+    }
+
+    @Test
+    fun `both operation routes can win using earned gold`() {
+        for ((route, routePlan) in listOf(OperationRoute.SALT to saltCausewayPlan, OperationRoute.GLASS to glassForkPlan)) {
+            val opening = GameSimulation(BattleMap.EMBER_RIDGE, mode = MissionMode.OPERATION)
+            playCampaign(opening) { fortifyUsing(it, emberRidgePlan) }
+            val branch = assertNotNull(opening.advanceOperation(route))
+            playCampaign(branch) { fortifyUsing(it, routePlan) }
+            val finale = assertNotNull(branch.advanceOperation())
+            playCampaign(finale) { fortifyUsing(it, ironBasinPlan) }
+            assertEquals(GameState.WON, finale.state, route.name)
         }
     }
 

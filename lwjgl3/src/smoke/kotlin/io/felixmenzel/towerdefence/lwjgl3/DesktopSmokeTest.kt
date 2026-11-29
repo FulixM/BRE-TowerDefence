@@ -663,10 +663,55 @@ object DesktopSmokeTest {
                 }
                 364 -> {
                     writeScreenshot("-endless")
+                    key(Input.Keys.M)
+                }
+                365 -> {
+                    click(550f, 510f)
+                    check(privateField<MissionMode>(screen, "pendingMode") == MissionMode.OPERATION)
+                }
+                366 -> {
+                    writeScreenshot("-operation-setup")
+                    click(332f, 184f)
+                }
+                367 -> key(Input.Keys.ENTER)
+                368 -> {
+                    check(simulation.battleMap == BattleMap.EMBER_RIDGE && simulation.operationStage == 1)
+                    clearOperationStage()
+                    check(simulation.awaitingOperationAdvance)
+                }
+                369 -> {
+                    writeScreenshot("-operation-branch")
+                    click(652f, 309f)
+                    simulation = privateField(screen, "simulation")
+                    check(simulation.battleMap == BattleMap.GLASS_FORK && simulation.operationReserveAvailable)
+                    clearOperationStage()
+                }
+                370 -> {
+                    key(Input.Keys.ENTER)
+                    simulation = privateField(screen, "simulation")
+                    check(simulation.battleMap == BattleMap.IRON_BASIN && simulation.operationReserveAvailable)
+                    clearOperationStage()
+                }
+                371 -> {
+                    check(simulation.state == GameState.WON && !simulation.awaitingOperationAdvance)
                     screenshotWritten = true
-                    println("Desktop smoke passed for campaign, Shifting Front and Endless.")
+                    println("Desktop smoke passed for campaign, Shifting Front, Endless and Operation.")
                     Gdx.app.exit()
                 }
+            }
+        }
+
+        private fun clearOperationStage() {
+            repeat(6) {
+                key(Input.Keys.SPACE)
+                check(simulation.state == GameState.RUNNING)
+                repeat(1500) {
+                    if (simulation.state == GameState.RUNNING) {
+                        simulation.update()
+                        simulation.enemies.forEach { it.takeDamage(10000.0, piercesArmor = true) }
+                    }
+                }
+                check(simulation.state == if (it == 5) GameState.WON else GameState.PREPARING)
             }
         }
 
