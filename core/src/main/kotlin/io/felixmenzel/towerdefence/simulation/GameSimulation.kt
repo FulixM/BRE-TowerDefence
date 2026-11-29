@@ -14,10 +14,15 @@ class GameSimulation(
     research: ResearchLoadout = ResearchLoadout.EMPTY,
     val elevatedTerrain: Boolean = mode.supportsElevation && battleMap != BattleMap.CONFLUENCE,
     val gridPlacement: Boolean = seed == null || elevatedTerrain,
+    val operationRoute: OperationRoute? = null,
+    private val initialOperationReserve: Boolean = operationRoute != null,
 ) {
     init {
         require(mode.supports(battleMap, seed) && (!elevatedTerrain || mode.supportsElevation))
         require(seed == null || !gridPlacement || elevatedTerrain)
+        require(if (mode == MissionMode.OPERATION) Operation.validStage(battleMap, operationRoute)
+            else operationRoute == null)
+        require(!initialOperationReserve || operationRoute != null)
     }
 
     val research = if (ResearchLoadout.appliesTo(mode, seed)) research else ResearchLoadout.EMPTY
@@ -54,6 +59,22 @@ class GameSimulation(
         private set
     var leakedEnemies = 0
         private set
+    val operationStage: Int get() = if (mode == MissionMode.OPERATION) Operation.stage(battleMap) else 0
+    val awaitingOperationAdvance: Boolean
+        get() = state == GameState.WON && operationStage in 1 until Operation.STAGES
+    var operationReserveAvailable = initialOperationReserve
+        private set
+
+    fun advanceOperation(route: OperationRoute? = null): GameSimulation? {
+        if (!awaitingOperationAdvance) return null
+        val nextRoute = if (operationStage == 1) route ?: return null
+            else if (route == null) checkNotNull(operationRoute) else return null
+        val nextMap = if (operationStage == 1) nextRoute.map else Operation.finale
+        return GameSimulation(nextMap, difficulty, fieldRank = fieldRank, tremorModule = tremorModule,
+            mode = MissionMode.OPERATION, railModule = railModule, operationRoute = nextRoute,
+            initialOperationReserve = operationStage == 1 || operationReserveAvailable)
+    }
+
     val isEndless = mode == MissionMode.ENDLESS
     val totalWaves = mode.waveCount(battleMap)
     val clearedWaves: Int get() = if (state == GameState.RUNNING || state == GameState.LOST) wave - 1 else wave
@@ -114,10 +135,12 @@ class GameSimulation(
     var echoDelayed = false
         private set
     val canChooseEchoDelay: Boolean
-        get() = mode == MissionMode.FRONTLINE && state == GameState.PREPARING && !echoDelaySpent && echo.recordedCount > 0
+        get() = (mode == MissionMode.FRONTLINE || operationReserveAvailable && operationRoute == OperationRoute.GLASS) &&
+            state == GameState.PREPARING && !echoDelaySpent && echo.recordedCount > 0
     val echoPreviewTicks: Long? get() = echo.firstRecordedDelay?.plus(if (echoDelayed) ECHO_DELAY_TICKS else 0L)
     val canMoveTower: Boolean
-        get() = mode == MissionMode.FRONTLINE && state == GameState.PREPARING && wave > 0 && !towerMoved
+        get() = (mode == MissionMode.FRONTLINE || operationReserveAvailable && operationRoute == OperationRoute.SALT) &&
+            state == GameState.PREPARING && wave > 0 && !towerMoved
 
     private val damageWave = mutableMapOf<TowerType, Double>()
     private val damageRun = mutableMapOf<TowerType, Double>()
@@ -209,7 +232,10 @@ class GameSimulation(
         waveEchoHits = 0
         damageWave.clear()
         echo.startWave(tick, if (echoDelayed) ECHO_DELAY_TICKS else 0L)
-        if (echoDelayed) echoDelaySpent = true
+        if (echoDelayed) {
+            echoDelaySpent = true
+            if (operationStage > 0) operationReserveAvailable = false
+        }
         echoDelayed = false
         spawnedThisWave = 0
         remainingToSpawn = planAt(wave).enemies.size
@@ -241,6 +267,7 @@ class GameSimulation(
         val saved = tower.checkpoint().copy(x = position.x, y = position.y)
         mutableTowers[index] = createTower(tower.type, position.x, position.y, id).also { it.restore(saved) }
         towerMoved = true
+        if (operationStage > 0) operationReserveAvailable = false
         invalidateBuildUndo(id)
         return ActionResult(true, "${tower.type.title} moved. Recorded echoes stay behind.", id)
     }
@@ -382,12 +409,14 @@ class GameSimulation(
     }
 
     internal fun checkpoint(): MissionCheckpoint? {
-        if (state != GameState.PREPARING || wave == 0 && nextTowerId == 1L && !useUpperRoute) return null
+        if (state != GameState.PREPARING && !awaitingOperationAdvance) return null
+        if (operationStage == 0 && wave == 0 && nextTowerId == 1L && !useUpperRoute) return null
         return MissionCheckpoint(
             battleMap, difficulty, seed, fieldRank, tremorModule, useUpperRoute,
             tick, wave, gold, lives, kills, leakedEnemies, nextEnemyId, nextTowerId, eliteOffered,
             mutableTowers.map(Tower::checkpoint), echo.checkpoint(), waveReports.toList(), mode, railModule, research, elevatedTerrain, gridPlacement,
             lastBuildUndoable, towerMoved, echoDelaySpent, echoDelayed, damageWave.toMap(), damageRun.toMap(),
+            operationRoute, operationReserveAvailable,
         )
     }
 
@@ -407,6 +436,7 @@ class GameSimulation(
         wave = 0
         selectedUpperRoute = false
         towerMoved = false
+        operationReserveAvailable = initialOperationReserve
         echoDelaySpent = false
         echoDelayed = false
         damageWave.clear()
@@ -445,7 +475,7 @@ class GameSimulation(
             isCommander -> Commander.HEALTH_MULTIPLIER
             else -> 1.0
         }
-        val health = type.baseHealth * mode.healthMultiplier(wave) * difficulty.healthMultiplier * healthFactor
+        val health = type.baseHealth * mode.healthMultiplier(wave, battleMap) * difficulty.healthMultiplier * healthFactor
         val relays = if (marshal) mutableEnemies.filter { it.isMarshalRelay } else null
         val speed = when {
             relay -> EnemyType.ARMORED.baseSpeed
@@ -482,8 +512,8 @@ class GameSimulation(
             25 + wave * 5 + if (elite) ELITE_REWARD else 0
 
         internal fun restore(save: MissionCheckpoint): GameSimulation? {
-            if (!save.hasValidFrontlineAndDamage() || !save.mode.supports(save.map, save.seed) || save.elevatedTerrain && !save.mode.supportsElevation ||
-                save.seed != null && save.gridPlacement && !save.elevatedTerrain || save.wave !in 0 until save.mode.waveCount(save.map) || save.tick !in 0..Long.MAX_VALUE / 2 ||
+            if (!save.hasValidOperation() || !save.hasValidFrontlineAndDamage() || !save.mode.supports(save.map, save.seed) || save.elevatedTerrain && !save.mode.supportsElevation ||
+                save.seed != null && save.gridPlacement && !save.elevatedTerrain || !save.hasValidWave() || save.tick !in 0..Long.MAX_VALUE / 2 ||
                 save.gold < 0 || save.lives !in 1..save.difficulty.startingLives ||
                 save.leaked != save.difficulty.startingLives - save.lives || save.kills < 0 || save.fieldRank < 1 ||
                 save.useUpperRoute && save.map.alternatePath == null || save.eliteOffered && (save.mode != MissionMode.CAMPAIGN || save.wave + 1 != ELITE_WAVE)
@@ -497,7 +527,8 @@ class GameSimulation(
             ) return null
 
             val game = GameSimulation(save.map, save.difficulty, save.seed, save.fieldRank, save.tremorModule, save.mode,
-                save.railModule, save.research, save.elevatedTerrain, save.gridPlacement)
+                save.railModule, save.research, save.elevatedTerrain, save.gridPlacement,
+                save.operationRoute, save.operationRoute != null && (save.operationReserveAvailable || save.towerMoved || save.echoDelaySpent))
             if (game.tremorModule != save.tremorModule || game.research != save.research) return null
             var previousTowerId = 0L
             for (tower in save.towers) {
@@ -517,6 +548,8 @@ class GameSimulation(
 
             game.tick = save.tick
             game.wave = save.wave
+            if (save.wave == game.totalWaves) game.state = GameState.WON
+            game.operationReserveAvailable = save.operationReserveAvailable
             game.gold = save.gold
             game.lives = save.lives
             game.kills = save.kills

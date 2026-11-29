@@ -59,6 +59,21 @@ Quick missions and missions resumed from older saves retain their original terra
 
 Choose **Quick mission / 6 waves** in Mission Setup for a fixed 330-gold start and mixed squads on The Corridor. Quick missions have separate local bests for each difficulty.
 
+### Operation
+
+Choose **Mission → Operation** for a run through three battlefields with six
+waves each. Win at Ember Ridge, then choose a route and its tactical reserve.
+
+| Route | Threat | One-time reserve |
+| --- | --- | --- |
+| Salt Causeway | Fast squads on a short crossing | Relocate one tower after clearing a wave |
+| Glass Fork | Shielded squads on a route you can switch | Delay the next playback of a recorded echo by three seconds |
+
+Both routes lead to an Iron Basin finale with armored convoys and a Commander.
+An unused reserve carries into the finale. Each stage starts with a fresh base,
+330 gold, and an empty grid. The game saves between waves and at stage
+transitions. Field XP is credited when the operation ends.
+
 ### Endless
 
 Choose **Mission → Endless**, then pick any of the eight campaign maps. Start
