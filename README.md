@@ -59,6 +59,18 @@ Quick missions and missions resumed from older saves retain their original terra
 
 Choose **Quick mission / 6 waves** in Mission Setup for a fixed 330-gold start and mixed squads on The Corridor. Quick missions have separate local bests for each difficulty.
 
+### Training and developer sessions
+
+A new profile starts with Pulse, Cannon and Frost. Five six-wave training
+missions unlock Rail, Sunder, Arc and Venom, Inferno and Beacon, then Tremor.
+Return to the next lesson from the Mission menu. Existing profiles keep their
+previous tower access.
+
+Open an isolated developer session with
+`./gradlew :lwjgl3:run -PbreDev` or `java -Dbre.dev=true -jar <game.jar>`.
+Press **F12**, enable **All towers**, and restart with the selected roster.
+The session uses temporary progress and records no rewards or checkpoints.
+
 ### Operation
 
 Choose **Mission → Operation** for a run through three battlefields with six

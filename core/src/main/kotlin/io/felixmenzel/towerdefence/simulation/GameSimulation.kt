@@ -16,6 +16,7 @@ class GameSimulation(
     val gridPlacement: Boolean = seed == null || elevatedTerrain,
     val operationRoute: OperationRoute? = null,
     private val initialOperationReserve: Boolean = operationRoute != null,
+    val trainingCleared: Int? = null,
 ) {
     init {
         require(mode.supports(battleMap, seed) && (!elevatedTerrain || mode.supportsElevation))
@@ -24,6 +25,8 @@ class GameSimulation(
             else operationRoute == null)
         require(!initialOperationReserve || operationRoute != null)
         require(mode != MissionMode.EXPANSION || gridPlacement)
+        require(trainingCleared == null || trainingCleared in 0..Training.maps.size)
+        require(mode != MissionMode.TRAINING || Training.validStage(battleMap, trainingCleared))
     }
 
     val research = if (ResearchLoadout.appliesTo(mode, seed)) research else ResearchLoadout.EMPTY
@@ -99,7 +102,7 @@ class GameSimulation(
         val nextMap = if (operationStage == 1) nextRoute.map else Operation.finale
         return GameSimulation(nextMap, difficulty, fieldRank = fieldRank, tremorModule = tremorModule,
             mode = MissionMode.OPERATION, railModule = railModule, operationRoute = nextRoute,
-            initialOperationReserve = operationStage == 1 || operationReserveAvailable)
+            initialOperationReserve = operationStage == 1 || operationReserveAvailable, trainingCleared = trainingCleared)
     }
 
     val isEndless = mode == MissionMode.ENDLESS
@@ -309,11 +312,13 @@ class GameSimulation(
         return ActionResult(true, "Next wave uses the $route route")
     }
 
-    fun isUnlocked(type: TowerType): Boolean = fieldRank >= type.requiredRank
+    fun isUnlocked(type: TowerType): Boolean = Training.unlocked(type, trainingCleared, fieldRank)
+
+    internal fun unlockRequirement(type: TowerType): String = Training.requirement(type, trainingCleared)
 
     fun buildTower(type: TowerType, x: Double, y: Double): ActionResult {
         if (!canManageTowers()) return ActionResult(false, "Restart to build again")
-        if (!isUnlocked(type)) return ActionResult(false, "${type.title} unlocks at field rank ${type.requiredRank}")
+        if (!isUnlocked(type)) return ActionResult(false, "${type.title} unlocks after ${unlockRequirement(type)}")
         placementError(x, y)?.let { return ActionResult(false, it) }
         if (gold < type.cost) return ActionResult(false, "Need ${type.cost} gold for ${type.title}")
         val position = checkNotNull(buildPosition(x, y))
@@ -429,7 +434,7 @@ class GameSimulation(
         when {
             corridorCampaign && waveNumber == Bastion.WAVE -> "Bastion"
             corridorCampaign && waveNumber == Marshal.WAVE -> "Marshal"
-            else -> mode.waveName(battleMap, waveNumber)
+            else -> mode.waveName(battleMap, waveNumber, seed)
         }
 
     fun waveDescription(waveNumber: Int): String {
@@ -446,7 +451,7 @@ class GameSimulation(
             tick, wave, gold, lives, kills, leakedEnemies, nextEnemyId, nextTowerId, eliteOffered,
             mutableTowers.map(Tower::checkpoint), echo.checkpoint(), waveReports.toList(), mode, railModule, research, elevatedTerrain, gridPlacement,
             lastBuildUndoable, towerMoved, echoDelaySpent, echoDelayed, damageWave.toMap(), damageRun.toMap(),
-            operationRoute, operationReserveAvailable, expansionTiles.toList(),
+            operationRoute, operationReserveAvailable, expansionTiles.toList(), trainingCleared,
         )
     }
 
@@ -546,7 +551,7 @@ class GameSimulation(
             25 + wave * 5 + if (elite) ELITE_REWARD else 0
 
         internal fun restore(save: MissionCheckpoint): GameSimulation? {
-            if (!save.hasValidExpansion() || !save.hasValidOperation() || !save.hasValidFrontlineAndDamage() || !save.mode.supports(save.map, save.seed) || save.elevatedTerrain && !save.mode.supportsElevation ||
+            if (!save.hasValidTraining() || !save.hasValidExpansion() || !save.hasValidOperation() || !save.hasValidFrontlineAndDamage() || !save.mode.supports(save.map, save.seed) || save.elevatedTerrain && !save.mode.supportsElevation ||
                 save.seed != null && save.gridPlacement && !save.elevatedTerrain || !save.hasValidWave() || save.tick !in 0..Long.MAX_VALUE / 2 ||
                 save.gold < 0 || save.lives !in 1..save.difficulty.startingLives ||
                 save.leaked != save.difficulty.startingLives - save.lives || save.kills < 0 || save.fieldRank < 1 ||
@@ -562,7 +567,8 @@ class GameSimulation(
 
             val game = GameSimulation(save.map, save.difficulty, save.seed, save.fieldRank, save.tremorModule, save.mode,
                 save.railModule, save.research, save.elevatedTerrain, save.gridPlacement,
-                save.operationRoute, save.operationRoute != null && (save.operationReserveAvailable || save.towerMoved || save.echoDelaySpent))
+                save.operationRoute, save.operationRoute != null && (save.operationReserveAvailable || save.towerMoved || save.echoDelaySpent),
+                save.trainingCleared)
             if (game.tremorModule != save.tremorModule || game.research != save.research) return null
             if (save.mode == MissionMode.EXPANSION) {
                 game.mutableExpansionTiles.addAll(save.expansionTiles)
