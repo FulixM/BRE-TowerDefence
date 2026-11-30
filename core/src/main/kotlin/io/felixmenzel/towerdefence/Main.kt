@@ -54,6 +54,10 @@ class Main(
         }
 
         addScreen(DefenseScreen(profile, records, saves,
+            confluenceMedal = preferences.getBoolean(CONFLUENCE_MEDAL_KEY),
+            persistConfluenceMedal = {
+                persistChanges { preferences.putBoolean(CONFLUENCE_MEDAL_KEY, true) }
+            },
             persistResearch = { research ->
                 persistChanges { preferences.putString(RESEARCH_KEY, research.encode()) }
             },
@@ -73,6 +77,7 @@ class Main(
     }
 
     private companion object {
+        const val CONFLUENCE_MEDAL_KEY = "profile.confluence-medal"
         const val TRAINING_KEY = "profile.training-cleared"
         const val RESEARCH_KEY = "workshop.research"
         const val RELAY_HUNTER_KEY = "workshop.relay-hunter"

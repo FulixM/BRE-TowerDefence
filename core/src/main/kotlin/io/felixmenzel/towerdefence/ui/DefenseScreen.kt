@@ -55,6 +55,8 @@ class DefenseScreen(
     private val persistResearch: (ResearchProgress) -> Unit = {},
     private val persistResult: ((Int, Pair<String, String>?, Boolean, ResearchProgress, Int?) -> Unit)? = null,
     private val developerMode: Boolean = false,
+    private var confluenceMedal: Boolean = false,
+    private val persistConfluenceMedal: () -> Unit = {},
 ) : KtxScreen {
     private val camera = OrthographicCamera()
     private val viewport = FitViewport(WIDTH, HEIGHT, camera)
@@ -286,6 +288,7 @@ class DefenseScreen(
         checkpointError = false
         loop.reset()
         if (!simulation.awaitingOperationAdvance) notify("Defence restored before wave ${simulation.wave + 1}.")
+        if (simulation.confluenceMedalEarned && !confluenceMedal) saveCheckpoint(force = true)
     }
 
     private fun discardSave() {
@@ -307,6 +310,11 @@ class DefenseScreen(
             saves.save(checkpoint)
             hasCheckpoint = true
             if (simulation.isEndless) records.submit(simulation)
+            if (simulation.confluenceMedalEarned && !confluenceMedal) {
+                persistConfluenceMedal()
+                confluenceMedal = true
+                notify("Confluence medal earned. Review the manoeuvre in the wave report [L].")
+            }
             checkpointError = false
         } catch (failure: RuntimeException) {
             Gdx.app.error("Mission", "Unable to save the defence", failure)
@@ -980,6 +988,7 @@ class DefenseScreen(
                 toggleEndless = ::toggleEndless,
                 toggleOperation = ::toggleOperation,
                 toggleExpansion = ::toggleExpansion,
+                confluenceMedal = confluenceMedal,
                 nextTraining = profile.trainingCleared?.takeIf { it < Training.maps.size },
                 toggleTraining = ::toggleTraining,
                 cycleModule = ::cycleModule,

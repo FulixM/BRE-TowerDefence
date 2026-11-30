@@ -155,8 +155,11 @@ class FrontlineTest {
     @Test
     fun `damage includes only depleted resources and attributes poison and replay to their type`() {
         val target = Enemy(1, listOf(Waypoint(12.0, 20.0), Waypoint(200.0, 20.0)), 0.0, 100.0, EnemyType.SHIELDED)
-        val amounts = mutableMapOf<TowerType, Double>()
-        target.onTowerDamage = { type, amount -> amounts[type] = (amounts[type] ?: 0.0) + amount }
+        val amounts = mutableMapOf<TowerType, Pair<Double, Double>>()
+        target.onTowerDamage = { type, health, shield ->
+            val (previousHealth, previousShield) = amounts[type] ?: (0.0 to 0.0)
+            amounts[type] = (previousHealth + health) to (previousShield + shield)
+        }
         applyTowerHit(TowerType.SUNDER, target, 50.0)
         applyTowerHit(TowerType.VENOM, target, 6.0)
         target.update(1.0)
@@ -167,9 +170,9 @@ class FrontlineTest {
         echo.record(tower, Shot(10.0, 20.0, 12.0, 20.0, TowerType.RAIL, 2, emptyList()))
         echo.startWave(3)
         echo.replay(4, listOf(target), mutableListOf())
-        assertEquals(80.0, amounts[TowerType.SUNDER])
-        assertEquals(12.0, amounts[TowerType.VENOM])
-        assertEquals(53.0, amounts[TowerType.RAIL])
+        assertEquals(35.0 to 45.0, amounts[TowerType.SUNDER])
+        assertEquals(12.0 to 0.0, amounts[TowerType.VENOM])
+        assertEquals(53.0 to 0.0, amounts[TowerType.RAIL])
         assertEquals(0.0, target.health)
     }
 }

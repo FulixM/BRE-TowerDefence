@@ -558,10 +558,19 @@ object DesktopSmokeTest {
                 337 -> {
                     writeScreenshot("-confluence-shift")
                     playConfluenceWave()
-                    check(simulation.waveReports.last().echoHits > 0)
-                    key(Input.Keys.M)
+                    check(simulation.waveReports.last().echoHits > 0 && simulation.confluenceMedalEarned)
+                    click(208f, 390f + DefenseScreen.BOARD_Y)
+                    key(Input.Keys.T) // Mark the checkpoint dirty after stepping the simulation directly.
+                    key(Input.Keys.L)
+                    check(privateField<Boolean>(screen, "reportOpen"))
                 }
                 338 -> {
+                    check(Gdx.app.getPreferences(PROFILE_NAME).getBoolean("profile.confluence-medal"))
+                    writeScreenshot("-confluence-medal")
+                    key(Input.Keys.L)
+                    key(Input.Keys.M)
+                    screen.render(0f) // Refresh hit areas for the newly opened menu.
+                    writeScreenshot("-confluence-medal-card")
                     click(701f, 510f) // Switch from Confluence to Campaign.
                     check(privateField<MissionMode>(screen, "pendingMode") == MissionMode.CAMPAIGN)
                     check(privateField<Int>(screen, "pendingMapPage") == 0)
@@ -779,7 +788,7 @@ object DesktopSmokeTest {
                     createGame()
                     check(simulation.battleMap == BattleMap.GLASS_FORK && simulation.isUnlocked(TowerType.SUNDER))
                     screenshotWritten = true
-                    println("Desktop smoke passed for the existing modes, training unlocks and isolated developer sessions.")
+                    println("Desktop smoke passed for the mission modes, the Confluence medal, training unlocks and isolated developer sessions.")
                     Gdx.app.exit()
                 }
             }

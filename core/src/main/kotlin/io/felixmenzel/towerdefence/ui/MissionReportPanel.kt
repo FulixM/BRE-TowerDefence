@@ -20,6 +20,10 @@ internal fun HudCanvas.drawWaveReport(game: GameSimulation, close: () -> Unit) {
     rect(140f, 110f, 720f, 478f, OVERLAY)
     rect(140f, 584f, 720f, 4f, CYAN)
     text("MISSION REPORT", 182f, 558f, 1.65f, WHITE)
+    if (game.hasConfluenceObjective && game.wave >= 4) {
+        val label = if (game.confluenceMedalEarned) "Split Defence / Medal earned" else "Split Defence / Objective open"
+        text(label, 520f, 554f, 0.75f, if (game.confluenceMedalEarned) GOLD else MUTED)
+    }
 
     val cleared = if (game.isEndless) game.clearedWaves.toString() else "${game.clearedWaves} / $totalWaves"
     reportTotal(182f, "WAVES CLEARED", cleared, CYAN)

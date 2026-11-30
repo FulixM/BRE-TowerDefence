@@ -44,6 +44,7 @@ class ConfluenceTest {
         }
 
         assertEquals(GameState.WON, game.state)
+        assertFalse(game.confluenceMedalEarned)
         assertEquals(6, game.waveReports.size)
         assertFalse(game.startWave().success)
         assertTrue(game.lives >= 10, "The central defense should finish with a reserve of lives")
@@ -67,6 +68,13 @@ class ConfluenceTest {
         val held = assertNotNull(GameSimulation.restore(beforeShift))
         val heldShots = traceShift(held, beforeShift.nextEnemyId)
         assertTrue(heldShots.forwardHits.isEmpty())
+        assertFalse(held.confluenceMedalEarned)
+
+        val wrongTower = assertNotNull(GameSimulation.restore(beforeShift))
+        val cannon = assertNotNull(wrongTower.towerAt(560.0, 346.0))
+        assertTrue(wrongTower.moveTower(cannon.id, 208.0, 390.0).success)
+        assertFalse(traceShift(wrongTower, beforeShift.nextEnemyId).forwardHits.isEmpty())
+        assertFalse(wrongTower.confluenceMedalEarned)
 
         val movedOriginal = assertNotNull(GameSimulation.restore(beforeShift))
         assertTrue(movedOriginal.moveTower(pulse, 208.0, 390.0).success)
@@ -76,6 +84,7 @@ class ConfluenceTest {
             "Moving the tower without a delay should prevent a leak",
         )
         assertTrue(originalShots.rearGuardHits.isNotEmpty())
+        assertTrue(movedOriginal.confluenceMedalEarned)
 
         assertTrue(game.moveTower(pulse, 208.0, 390.0).success)
         assertTrue(game.toggleEchoDelay().success)
@@ -91,6 +100,13 @@ class ConfluenceTest {
         assertTrue(movedShots.forwardHits.isNotEmpty(), "The tower should hit the main column before the merge")
         assertTrue(movedShots.rearGuardHits.isNotEmpty(), "The echo should hit the rear guard on the old approach")
         assertEquals(GameState.PREPARING, moved.state)
+        assertTrue(moved.confluenceMedalEarned)
+        val reloaded = roundTrip(moved)
+        assertTrue(reloaded.confluenceMedalEarned)
+        assertEquals(moved.damageParts(TowerType.RAPID, wholeRun = false), reloaded.damageParts(TowerType.RAPID, wholeRun = false))
+        val (health, shield) = reloaded.damageParts(TowerType.RAPID, wholeRun = true)
+        assertTrue(health > 0.0)
+        assertEquals(health + shield, assertNotNull(reloaded.damageByTowerType(wholeRun = true)[TowerType.RAPID]), 0.00001)
 
         while (moved.state == GameState.PREPARING) {
             upgradeAffordable(moved)
@@ -100,6 +116,24 @@ class ConfluenceTest {
         assertEquals(GameState.WON, moved.state)
         assertEquals(6, moved.waveReports.size)
         assertTrue(moved.lives >= 10, "The forward defense should finish with a reserve of lives")
+    }
+
+    @Test
+    fun `older checkpoints preserve damage without inventing a split`() {
+        val game = GameSimulation(BattleMap.CONFLUENCE, mode = MissionMode.FRONTLINE)
+        build(game, TowerType.RAPID, 428.0, 302.0)
+        build(game, TowerType.CANNON, 560.0, 346.0)
+        playWave(game)
+
+        val checkpoint = assertNotNull(game.checkpoint())
+        val oldCheckpoint = checkpoint.copy(
+            healthWave = emptyMap(), healthRun = emptyMap(),
+            shieldWave = emptyMap(), shieldRun = emptyMap(),
+        )
+        val oldGame = roundTrip(oldCheckpoint)
+        assertTrue(checkpoint.damageRun.isNotEmpty())
+        assertEquals(checkpoint.damageRun, oldGame.damageByTowerType(wholeRun = true))
+        assertEquals(0.0 to 0.0, oldGame.damageParts(TowerType.RAPID, wholeRun = true))
     }
 
     private fun traceShift(game: GameSimulation, firstEnemyId: Long): ShiftShots {
@@ -143,10 +177,12 @@ class ConfluenceTest {
         error("Wave ${game.wave} did not finish within 90 seconds")
     }
 
-    private fun roundTrip(game: GameSimulation): GameSimulation {
+    private fun roundTrip(game: GameSimulation) = roundTrip(assertNotNull(game.checkpoint()))
+
+    private fun roundTrip(checkpoint: MissionCheckpoint): GameSimulation {
         var encoded = ""
         val saves = MissionSaves({ encoded }, { encoded = it })
-        saves.save(assertNotNull(game.checkpoint()))
+        saves.save(checkpoint)
         return assertNotNull(GameSimulation.restore(assertNotNull(saves.load())))
     }
 
