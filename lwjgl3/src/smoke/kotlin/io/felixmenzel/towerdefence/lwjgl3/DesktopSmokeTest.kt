@@ -17,6 +17,7 @@ import io.felixmenzel.towerdefence.rendering.ScreenFonts
 import io.felixmenzel.towerdefence.rendering.WorldRenderer
 import io.felixmenzel.towerdefence.Main
 import io.felixmenzel.towerdefence.simulation.Enemy
+import io.felixmenzel.towerdefence.simulation.EnemyFaction
 import io.felixmenzel.towerdefence.simulation.EnemyType
 import io.felixmenzel.towerdefence.simulation.CannonSpecialization
 import io.felixmenzel.towerdefence.simulation.FieldProfile
@@ -627,6 +628,10 @@ object DesktopSmokeTest {
                 }
                 355 -> {
                     check(privateField<Int>(screen, "pendingMapPage") == 1)
+                    click(250f, 222f)
+                    check(privateField<MissionMode>(screen, "pendingMode") == MissionMode.FACTION_REMIX)
+                    click(250f, 222f)
+                    check(privateField<Int?>(screen, "pendingSeed") == null)
                     click(660f, 321f)
                     check(privateField<Int>(screen, "pendingMapPage") == 0)
                 }
@@ -787,8 +792,33 @@ object DesktopSmokeTest {
                     game = Main(TRAINING_PROFILE)
                     createGame()
                     check(simulation.battleMap == BattleMap.GLASS_FORK && simulation.isUnlocked(TowerType.SUNDER))
+                    game.dispose()
+                    game = Main(PROFILE_NAME, developerMode = true)
+                    createGame()
+                    key(Input.Keys.M)
+                }
+                386 -> {
+                    Gdx.app.clipboard.contents = "BRE4-G-N-111111"
+                    click(253f, 139f)
+                    check(privateField<MissionMode>(screen, "pendingMode") == MissionMode.FACTION_REMIX)
+                    check(privateField<BattleMap>(screen, "pendingMap") == BattleMap.GLASS_FORK)
+                }
+                387 -> {
+                    writeScreenshot("-faction-remix-briefing")
+                    click(379f, 139f)
+                    check(Gdx.app.clipboard.contents == "BRE4-G-N-111111")
+                    key(Input.Keys.ENTER)
+                }
+                388 -> {
+                    check(simulation.enemyFaction == EnemyFaction.MECH_COLUMN && simulation.totalWaves == 6)
+                    key(Input.Keys.SPACE)
+                    repeat(200) { simulation.update() }
+                    check(simulation.enemies.any { it.type == EnemyType.SHIELDED })
+                }
+                389 -> {
+                    writeScreenshot("-faction-remix-mech")
                     screenshotWritten = true
-                    println("Desktop smoke passed for the mission modes, the Confluence medal, training unlocks and isolated developer sessions.")
+                    println("Desktop smoke passed for mission modes, faction briefing and launch, the Confluence medal, and training.")
                     Gdx.app.exit()
                 }
             }

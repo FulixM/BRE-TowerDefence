@@ -414,6 +414,7 @@ private object MissionCheckpointCodec {
     }
 
     private fun MissionCheckpoint.isValid(): Boolean {
+        if (mode == MissionMode.FACTION_REMIX && !gridPlacement) return false
         if (!mode.supports(map, seed) || elevatedTerrain && !mode.supportsElevation || !hasValidWave() || tick !in 0..Long.MAX_VALUE / 2) return false
         if (seed != null && gridPlacement && !elevatedTerrain) return false
         if (!ResearchLoadout.appliesTo(mode, seed) && research != ResearchLoadout.EMPTY) return false

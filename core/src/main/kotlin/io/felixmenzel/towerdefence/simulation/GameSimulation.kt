@@ -21,6 +21,7 @@ class GameSimulation(
     init {
         require(mode.supports(battleMap, seed) && (!elevatedTerrain || mode.supportsElevation))
         require(seed == null || !gridPlacement || elevatedTerrain)
+        require(mode != MissionMode.FACTION_REMIX || gridPlacement)
         require(if (mode == MissionMode.OPERATION) Operation.validStage(battleMap, operationRoute)
             else operationRoute == null)
         require(!initialOperationReserve || operationRoute != null)
@@ -67,8 +68,9 @@ class GameSimulation(
     }
     val inactivePath: List<Waypoint>? get() = if (useUpperRoute) battleMap.path else battleMap.alternatePath
     val challenge: RemixChallenge? = seed?.takeIf { it in RemixChallenge.SEED_RANGE }?.let {
-        RemixChallenge(battleMap, difficulty, it, elevatedTerrain, gridPlacement)
+        RemixChallenge(battleMap, difficulty, it, elevatedTerrain, gridPlacement, mode == MissionMode.FACTION_REMIX)
     }
+    val enemyFaction: EnemyFaction? get() = challenge?.faction
     private val mutableEnemies = mutableListOf<Enemy>()
     private val mutableTowers = mutableListOf<Tower>()
     private val mutableShots = mutableListOf<Shot>()
@@ -606,7 +608,8 @@ class GameSimulation(
 
         internal fun restore(save: MissionCheckpoint): GameSimulation? {
             if (!save.hasValidDamageSplitAndMedal() || !save.hasValidTraining() || !save.hasValidExpansion() || !save.hasValidOperation() || !save.hasValidFrontlineAndDamage() || !save.mode.supports(save.map, save.seed) || save.elevatedTerrain && !save.mode.supportsElevation ||
-                save.seed != null && save.gridPlacement && !save.elevatedTerrain || !save.hasValidWave() || save.tick !in 0..Long.MAX_VALUE / 2 ||
+                save.seed != null && save.gridPlacement && !save.elevatedTerrain ||
+                save.mode == MissionMode.FACTION_REMIX && !save.gridPlacement || !save.hasValidWave() || save.tick !in 0..Long.MAX_VALUE / 2 ||
                 save.gold < 0 || save.lives !in 1..save.difficulty.startingLives ||
                 save.leaked != save.difficulty.startingLives - save.lives || save.kills < 0 || save.fieldRank < 1 ||
                 save.useUpperRoute && save.map.alternatePath == null || save.eliteOffered && (save.mode != MissionMode.CAMPAIGN || save.wave + 1 != ELITE_WAVE)
