@@ -50,6 +50,7 @@ internal fun HudCanvas.drawMissionSetup(
     toggleEndless: () -> Unit,
     toggleOperation: () -> Unit,
     toggleExpansion: () -> Unit,
+    confluenceMedal: Boolean,
     nextTraining: Int?,
     toggleTraining: () -> Unit,
     cycleModule: () -> Unit,
@@ -123,6 +124,9 @@ internal fun HudCanvas.drawMissionSetup(
                     354f + to.y.toFloat() / BOARD_HEIGHT * 72f, 3f, color)
             }
         }
+        if (mode == MissionMode.FRONTLINE && map == BattleMap.CONFLUENCE && confluenceMedal) {
+            text("MEDAL / SPLIT DEFENCE", x + 12f, 438f, 0.70f, HudPalette.GOLD)
+        }
         map.alternatePath?.let { previewRoute(it, MUTED) }
         previewRoute(if (mode == MissionMode.EXPANSION) Expansion.route(emptyList()) else map.path, routeColor)
     }
@@ -136,6 +140,12 @@ internal fun HudCanvas.drawMissionSetup(
             else -> null
         }
         if (pendingMap in maps && briefing != null) text(briefing, 304f, 320f, 0.75f, MUTED, 318f)
+    }
+    if (mode == MissionMode.FRONTLINE && pendingMap == BattleMap.CONFLUENCE) {
+        text("Medal / In wave 4, hit both approaches before they merge.",
+            304f, 328f, 0.70f, CYAN, 510f)
+        text("Move the recorded tower to the new route. Its echo must hit the rear guard.",
+            304f, 310f, 0.69f, MUTED, 510f)
     }
     text("DIFFICULTY", 182f, 320f, 0.95f, WHITE)
     for ((index, difficulty) in Difficulty.entries.withIndex()) {
