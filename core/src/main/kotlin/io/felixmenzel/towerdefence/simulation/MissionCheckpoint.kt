@@ -43,6 +43,7 @@ internal data class MissionCheckpoint(
     val operationRoute: OperationRoute? = null,
     val operationReserveAvailable: Boolean = false,
     val expansionTiles: List<ExpansionTile> = emptyList(),
+    val trainingCleared: Int? = null,
 )
 
 internal fun MissionCheckpoint.hasValidFrontlineAndDamage(): Boolean =
@@ -75,6 +76,10 @@ internal fun MissionCheckpoint.hasValidExpansion(): Boolean {
     return gridPlacement && !elevatedTerrain && expansionTiles.size in (wave - 1).coerceAtLeast(0)..wave &&
         expansionTiles.size < Expansion.WAVES
 }
+
+internal fun MissionCheckpoint.hasValidTraining(): Boolean =
+    (trainingCleared == null || trainingCleared in 0..Training.maps.size) &&
+        (mode != MissionMode.TRAINING || Training.validStage(map, trainingCleared))
 
 internal fun MissionCheckpoint.hasValidReports(): Boolean {
     val count = wave.coerceAtMost(GameSimulation.TOTAL_WAVES)
@@ -126,7 +131,8 @@ class MissionSaves(
 }
 
 private object MissionCheckpointCodec {
-    private const val VERSION = 10
+    private const val VERSION = 11
+    private const val EXPANSION_VERSION = 10
     private const val OPERATION_VERSION = 9
     private const val BASE_VERSION = 8
     private const val MAX_ENCODED_LENGTH = 1_000_000
@@ -169,11 +175,13 @@ private object MissionCheckpointCodec {
     private fun checksum(bytes: ByteArray, length: Int) = CRC32().apply { update(bytes, 0, length) }.value.toInt()
 
     private fun DataOutputStream.writeCheckpoint(checkpoint: MissionCheckpoint) {
-        writeInt(when (checkpoint.mode) {
-            MissionMode.OPERATION -> OPERATION_VERSION
-            MissionMode.EXPANSION -> VERSION
+        val version = when {
+            checkpoint.trainingCleared != null -> VERSION
+            checkpoint.mode == MissionMode.OPERATION -> OPERATION_VERSION
+            checkpoint.mode == MissionMode.EXPANSION -> EXPANSION_VERSION
             else -> BASE_VERSION
-        })
+        }
+        writeInt(version)
         writeUTF(checkpoint.map.name)
         writeUTF(checkpoint.difficulty.name)
         writeBoolean(checkpoint.seed != null)
@@ -214,13 +222,14 @@ private object MissionCheckpointCodec {
         writeBoolean(checkpoint.echoDelayed)
         writeDamage(checkpoint.damageWave)
         writeDamage(checkpoint.damageRun)
-        if (checkpoint.mode == MissionMode.OPERATION || checkpoint.mode == MissionMode.EXPANSION) {
+        if (version >= OPERATION_VERSION) {
             writeUTF(checkpoint.operationRoute?.name.orEmpty())
             writeBoolean(checkpoint.operationReserveAvailable)
         }
-        if (checkpoint.mode == MissionMode.EXPANSION) {
+        if (version >= EXPANSION_VERSION) {
             writeUTF(checkpoint.expansionTiles.joinToString("") { if (it == ExpansionTile.LOOP) "L" else "S" })
         }
+        if (version >= VERSION) writeInt(checkNotNull(checkpoint.trainingCleared))
     }
 
     private fun DataOutputStream.writeDamage(damage: Map<TowerType, Double>) {
@@ -279,6 +288,7 @@ private object MissionCheckpointCodec {
             if (version >= 9) readUTF().takeIf { it.isNotEmpty() }?.let(OperationRoute::valueOf) else null,
             version >= 9 && readFlag(),
             if (version >= 10) readExpansionTiles() else emptyList(),
+            if (version >= 11) readInt() else null,
         )
     }
 
@@ -370,12 +380,12 @@ private object MissionCheckpointCodec {
         if (useUpperRoute && map.alternatePath == null) return false
         if (nextEnemyId !in 1..Long.MAX_VALUE / 2 || nextTowerId !in 1..Long.MAX_VALUE / 2) return false
 
-        if (!hasValidExpansion() || !hasValidOperation() || !hasValidFrontlineAndDamage() || lastBuildUndoable && !hasUndoableBuild()) return false
+        if (!hasValidTraining() || !hasValidExpansion() || !hasValidOperation() || !hasValidFrontlineAndDamage() || lastBuildUndoable && !hasUndoableBuild()) return false
         val towerIds = towers.map { it.id }.toSet()
         if (towerIds.size != towers.size || echo.armedTowerId?.let { it !in towerIds } == true) return false
         if (towers.any { tower ->
                 tower.id !in 1 until nextTowerId || tower.level !in 1..Tower.MAX_LEVEL ||
-                    tower.type.requiredRank > fieldRank || !onBoard(tower.x, tower.y, GameSimulation.BUILD_MARGIN) ||
+                    !Training.unlocked(tower.type, trainingCleared, fieldRank) || !onBoard(tower.x, tower.y, GameSimulation.BUILD_MARGIN) ||
                     tower.nextAttackTick !in 0..tick + railModule.maxAttackInterval(tower.type) ||
                     tower.cannonSpecialization != CannonSpecialization.STANDARD &&
                         (tower.type != TowerType.CANNON || tower.level != Tower.MAX_LEVEL)

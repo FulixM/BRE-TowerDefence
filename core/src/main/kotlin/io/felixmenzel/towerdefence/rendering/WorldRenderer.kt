@@ -631,9 +631,13 @@ class WorldRenderer(private val fonts: ScreenFonts) : Disposable {
         } else drawDefenseMeter(x - 15f, y + 19f, 4f, health, healthColor, BORDER)
 
         val hasShield = enemy.maxShield > 0.0
-        if (hasShield) {
+        if (hasShield && enemy.shield > 0) {
             val shield = (enemy.shield / enemy.maxShield).toFloat().coerceIn(0f, 1f)
             drawDefenseMeter(x - 15f, y + 26f, 3f, shield, SHIELD, SHIELD_TRACK_EDGE)
+            shapes.color = DEFENSE_TRACK
+            diamond(x - 21f, y + 27f, 4f)
+            shapes.color = SHIELD
+            diamond(x - 21f, y + 27f, 2.5f)
         }
         if (enemy.type.damageMultiplier < 1.0) {
             // Fixed plates signify passive resistance. Only health and shield have a fill level.

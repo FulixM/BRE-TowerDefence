@@ -16,6 +16,7 @@ import io.felixmenzel.towerdefence.simulation.BattleMap
 import io.felixmenzel.towerdefence.simulation.Expansion
 import io.felixmenzel.towerdefence.simulation.ExpansionTile
 import io.felixmenzel.towerdefence.simulation.FieldProfile
+import io.felixmenzel.towerdefence.simulation.Training
 import io.felixmenzel.towerdefence.simulation.FixedStepLoop
 import io.felixmenzel.towerdefence.simulation.GameSimulation
 import io.felixmenzel.towerdefence.simulation.GameState
@@ -52,7 +53,8 @@ class DefenseScreen(
     private val records: RemixRecords = RemixRecords(),
     private val saves: MissionSaves = MissionSaves(),
     private val persistResearch: (ResearchProgress) -> Unit = {},
-    private val persistResult: ((Int, Pair<String, String>?, Boolean, ResearchProgress) -> Unit)? = null,
+    private val persistResult: ((Int, Pair<String, String>?, Boolean, ResearchProgress, Int?) -> Unit)? = null,
+    private val developerMode: Boolean = false,
 ) : KtxScreen {
     private val camera = OrthographicCamera()
     private val viewport = FitViewport(WIDTH, HEIGHT, camera)
@@ -61,12 +63,19 @@ class DefenseScreen(
     private val hud = HudCanvas(fonts)
     private val worldProjection = Matrix4()
     private val pointer = Vector2()
-    private var simulation = GameSimulation(fieldRank = profile.rank, research = profile.research.loadout)
+    private var testAllTowers = false
+    private var developerMenu = false
+    private fun activeTraining(): Int? = if (developerMode && testAllTowers) Training.maps.size else profile.trainingCleared
+
+    private var simulation = Training.maps.getOrNull(profile.trainingCleared ?: -1)?.let {
+        GameSimulation(it, fieldRank = profile.rank, mode = MissionMode.TRAINING, trainingCleared = activeTraining())
+    } ?: GameSimulation(fieldRank = profile.rank, research = profile.research.loadout, trainingCleared = activeTraining())
     private var startupMission = readSavedMission()
     private var hasCheckpoint = startupMission != null
     private var checkpointDirty = false
     private var checkpointError = false
     private var resultXp: Int? = null
+    private var newlyTrained = emptyList<TowerType>()
     private var profileSaveFailed = false
     private var newRemixBest = false
     private var newRelayHunter = false
@@ -128,6 +137,15 @@ class DefenseScreen(
                 shiftKeys.add(keycode)
                 return true
             }
+            if (developerMode && keycode == Input.Keys.F12) {
+                developerMenu = !developerMenu
+                loop.reset()
+                return true
+            }
+            if (developerMenu) {
+                if (keycode == Input.Keys.ESCAPE) developerMenu = false
+                return true
+            }
             if (startupMission != null) {
                 if (keycode == Input.Keys.ENTER) continueMission()
                 return true
@@ -187,7 +205,8 @@ class DefenseScreen(
                 return true
             }
             if (isFinished()) {
-                if (keycode == Input.Keys.R || keycode == Input.Keys.ENTER) restart()
+                if (keycode == Input.Keys.ENTER && hasNextTraining()) startNextTraining()
+                else if (keycode == Input.Keys.R || keycode == Input.Keys.ENTER) restart()
                 return true
             }
             val tower = towerShortcut(keycode)
@@ -275,6 +294,7 @@ class DefenseScreen(
     }
 
     private fun saveCheckpoint(force: Boolean = false) {
+        if (developerMode) return
         if (!force && !checkpointDirty) return
         if (simulation.state != GameState.PREPARING && !simulation.awaitingOperationAdvance) return
         checkpointDirty = false
@@ -367,10 +387,16 @@ class DefenseScreen(
     }
 
     private fun claimMissionResult() {
+        if (developerMode) {
+            resultXp = 0
+            return
+        }
         try {
             val persist = persistResult
             val relayHunter = profile.relayHunterAfterMission(simulation)
             val research = profile.research.afterMission(simulation)
+            val training = profile.trainingAfterMission(simulation)
+            val previousTraining = profile.trainingCleared
             val creditedWave = simulation.wave + (simulation.operationStage - 1).coerceAtLeast(0) * Operation.WAVES
             if (persist == null) {
                 check(clearCheckpoint())
@@ -379,13 +405,15 @@ class DefenseScreen(
             } else {
                 val total = profile.totalAfterMission(simulation.state, creditedWave)
                 val best = records.improvedRecord(simulation)
-                persist(total, best, relayHunter, research)
+                persist(total, best, relayHunter, research, training)
                 hasCheckpoint = false
                 resultXp = profile.applyTotal(total)
                 newRemixBest = best != null
             }
             newRelayHunter = profile.applyRelayHunterUnlock(relayHunter)
             gainedResearch = profile.applyResearch(research)
+            if (training != previousTraining && previousTraining != null) newlyTrained = Training.rewards[previousTraining]
+            profile.applyTraining(training)
         } catch (failure: RuntimeException) {
             Gdx.app.error("Profile", "Unable to save the mission result", failure)
             profileSaveFailed = true
@@ -423,7 +451,7 @@ class DefenseScreen(
 
     private fun choose(type: TowerType) {
         if (!simulation.isUnlocked(type)) {
-            notify("${type.title} unlocks at field rank ${type.requiredRank}.", true)
+            notify("${type.title} unlocks after ${simulation.unlockRequirement(type)}.", true)
             return
         }
         movePending = false
@@ -458,17 +486,18 @@ class DefenseScreen(
         val elevated = simulation.elevatedTerrain || simulation.mode == MissionMode.CAMPAIGN && simulation.seed == null
         if (simulation.mode == MissionMode.OPERATION) {
             simulation = GameSimulation(Operation.opening, simulation.difficulty, fieldRank = profile.rank,
-                tremorModule = simulation.tremorModule, mode = MissionMode.OPERATION, railModule = simulation.railModule)
+                tremorModule = simulation.tremorModule, mode = MissionMode.OPERATION, railModule = simulation.railModule, trainingCleared = activeTraining())
             resetMissionInterface()
             saveCheckpoint(force = true)
             notify("Operation restarted at Ember Ridge.")
             return
         }
-        if (simulation.fieldRank != profile.rank || simulation.research != research || simulation.elevatedTerrain != elevated) {
+        if (simulation.fieldRank != profile.rank || simulation.research != research || simulation.elevatedTerrain != elevated ||
+            simulation.trainingCleared != activeTraining()) {
             simulation = GameSimulation(
                 simulation.battleMap, simulation.difficulty, simulation.seed, profile.rank, simulation.tremorModule,
                 simulation.mode, simulation.railModule, research,
-                elevated, simulation.gridPlacement,
+                elevated, simulation.gridPlacement, trainingCleared = activeTraining(),
             )
         } else simulation.restart()
         resetMissionInterface()
@@ -482,6 +511,8 @@ class DefenseScreen(
         checkpointDirty = false
         checkpointError = false
         resultXp = null
+        newlyTrained = emptyList()
+        developerMenu = false
         profileSaveFailed = false
         newRemixBest = false
         newRelayHunter = false
@@ -506,6 +537,11 @@ class DefenseScreen(
         pendingElevatedTerrain = simulation.elevatedTerrain
         pendingGridPlacement = simulation.gridPlacement
         pendingMode = simulation.mode
+        if (pendingMode == MissionMode.TRAINING) {
+            val next = Training.maps.getOrNull(profile.trainingCleared ?: -1)
+            if (next == null) pendingMode = MissionMode.CAMPAIGN else pendingMap = next
+            pendingMapPage = campaignMapPage(pendingMap)
+        }
         pendingModule = simulation.tremorModule
         pendingRailModule = if (profile.relayHunterUnlocked) simulation.railModule else RailModule.STANDARD
         setupFeedback = ""
@@ -599,6 +635,29 @@ class DefenseScreen(
         pendingMapPage = campaignMapPage(pendingMap)
     }
 
+    private fun toggleTraining() {
+        if (pendingMode == MissionMode.TRAINING) {
+            pendingMode = MissionMode.CAMPAIGN
+            return
+        }
+        pendingMap = Training.maps.getOrNull(profile.trainingCleared ?: -1) ?: return
+        pendingMode = MissionMode.TRAINING
+        pendingSeed = null
+        pendingMapPage = campaignMapPage(pendingMap)
+    }
+
+    private fun hasNextTraining(): Boolean =
+        newlyTrained.isNotEmpty() && profile.trainingCleared != Training.maps.size
+
+    private fun startNextTraining() {
+        val next = Training.maps.getOrNull(profile.trainingCleared ?: -1) ?: return
+        pendingMap = next
+        pendingMode = MissionMode.TRAINING
+        pendingSeed = null
+        pendingDifficulty = simulation.difficulty
+        launchMission()
+    }
+
     private fun toggleExpansion() {
         pendingMode = if (pendingMode == MissionMode.EXPANSION) MissionMode.CAMPAIGN else MissionMode.EXPANSION
         pendingMap = BattleMap.CORRIDOR
@@ -650,7 +709,7 @@ class DefenseScreen(
             elevatedTerrain = pendingMode.supportsElevation && if (pendingSeed == null) {
                 pendingMap != BattleMap.CONFLUENCE
             } else pendingElevatedTerrain,
-            gridPlacement = pendingSeed == null || pendingGridPlacement)
+            gridPlacement = pendingSeed == null || pendingGridPlacement, trainingCleared = activeTraining())
         resetMissionInterface()
         if (simulation.operationStage > 0 || simulation.mode == MissionMode.EXPANSION) saveCheckpoint(force = true)
         if (!checkpointError) notify("${mapTitle(pendingMap, pendingMode)} / ${pendingDifficulty.title}. Build towers, then start wave 1.")
@@ -682,7 +741,7 @@ class DefenseScreen(
     }
 
     private fun isFinished() = simulation.state == GameState.WON || simulation.state == GameState.LOST
-    private fun isModal() = startupMission != null || paused || restartConfirmation || missionSetup ||
+    private fun isModal() = developerMenu || startupMission != null || paused || restartConfirmation || missionSetup ||
         enemyGuide || reportOpen || isFinished() || simulation.needsExpansion
 
     private fun drawInterface(cursor: Vector2?, previewUpgrade: Boolean) = with(hud) {
@@ -693,6 +752,7 @@ class DefenseScreen(
         rect(0f, 638f, WIDTH, 2f, BORDER)
         rect(900f, 80f, 2f, 560f, BORDER)
         text("BRE / TOWER DEFENCE", 24f, 703f, 1.2f, WHITE)
+        if (developerMode) text("TEST RUN [F12]", 383f, 651f, 0.72f, ORANGE)
         val missionTitle = when (simulation.mode) {
             MissionMode.QUICK -> "QUICK / CORRIDOR"
             MissionMode.EXPANSION -> Expansion.TITLE.uppercase()
@@ -707,6 +767,7 @@ class DefenseScreen(
             val label = when {
                 simulation.operationStage > 0 -> "STAGE ${simulation.operationStage}/3 / WAVE"
                 simulation.mode == MissionMode.EXPANSION -> "EXPANSION WAVE"
+                simulation.mode == MissionMode.TRAINING -> "TRAINING ${Training.maps.indexOf(simulation.battleMap) + 1}/5"
                 else -> "WAVE"
             }
             stat(label, "${simulation.wave} / ${simulation.totalWaves}", 678f, WHITE)
@@ -856,6 +917,16 @@ class DefenseScreen(
     }
 
     private fun HudCanvas.drawModal() {
+        if (developerMenu) {
+            rect(140f, 205f, 720f, 315f, OVERLAY)
+            text("DEVELOPER MENU", 182f, 473f, 1.65f, WHITE)
+            text("Test session / isolated from your regular profile", 182f, 421f, 0.92f, MUTED)
+            button(if (testAllTowers) "All towers: ON" else "All towers: OFF", 182f, 344f, 300f, 47f,
+                selected = testAllTowers, accent = ORANGE) { testAllTowers = !testAllTowers }
+            button("Restart with selected roster", 182f, 267f, 300f, 52f, accent = ORANGE) { restart() }
+            button("Close [Esc / F12]", 502f, 267f, 300f, 52f) { developerMenu = false }
+            return
+        }
         if (workshopOpen) {
             drawWorkshop(profile.research, workshopMessage, workshopMapPage,
                 selectMapPage = { workshopMapPage = it },
@@ -909,6 +980,8 @@ class DefenseScreen(
                 toggleEndless = ::toggleEndless,
                 toggleOperation = ::toggleOperation,
                 toggleExpansion = ::toggleExpansion,
+                nextTraining = profile.trainingCleared?.takeIf { it < Training.maps.size },
+                toggleTraining = ::toggleTraining,
                 cycleModule = ::cycleModule,
                 toggleRailModule = {
                     if (profile.relayHunterUnlocked) pendingRailModule = when (pendingRailModule) {
@@ -976,8 +1049,14 @@ class DefenseScreen(
             button("Keep playing [Esc]", 502f, 267f, 300f, 52f) { restartConfirmation = false }
         } else if (isFinished()) {
             text("${mapTitle(simulation.battleMap, simulation.mode)} / ${simulation.difficulty.title}   |   ${simulation.kills} defeated / ${simulation.leakedEnemies} escaped", 182f, 364f, 0.95f, CYAN, 636f)
-            val xpLabel = if (profileSaveFailed) "Could not save XP" else "+${resultXp ?: 0} XP  /  Field rank ${profile.rank}"
-            val unlocked = TowerType.entries.filter { it.requiredRank in (simulation.fieldRank + 1)..profile.rank }
+            val xpLabel = when {
+                developerMode -> "Test session"
+                profileSaveFailed -> "Could not save XP"
+                else -> "+${resultXp ?: 0} XP  /  Field rank ${profile.rank}"
+            }
+            val unlocked = if (simulation.trainingCleared == null) {
+                TowerType.entries.filter { it.requiredRank in (simulation.fieldRank + 1)..profile.rank }
+            } else newlyTrained
             val unlocks = unlocked.map { it.title }.toMutableList()
             if (simulation.fieldRank < TremorModule.REQUIRED_RANK && profile.rank >= TremorModule.REQUIRED_RANK) {
                 unlocks.add("Tremor modules")
@@ -994,7 +1073,11 @@ class DefenseScreen(
                 val mode = if (simulation.mode == MissionMode.CAMPAIGN) "Remix" else simulation.mode.title
                 text("New local best / $mode", 182f, 252f, 0.87f, CYAN)
             }
-            button(if (simulation.operationStage > 0) "Retry operation [Enter / R]" else "Retry mission [Enter / R]", 182f, 267f, 300f, 52f, accent = CYAN) { restart() }
+            if (hasNextTraining()) {
+                button("Next training mission [Enter]", 182f, 267f, 300f, 52f, accent = CYAN) { startNextTraining() }
+            } else {
+                button(if (simulation.operationStage > 0) "Retry operation [Enter / R]" else "Retry mission [Enter / R]", 182f, 267f, 300f, 52f, accent = CYAN) { restart() }
+            }
             button("Choose mission [M]", 502f, 267f, 300f, 52f) { openMissionSetup() }
             waveReportButton()
         } else {
@@ -1063,6 +1146,7 @@ class DefenseScreen(
         text("CONTINUE DEFENCE?", 182f, 473f, 1.85f, WHITE)
         val mode = if (saved.mode == MissionMode.QUICK) " / Quick"
         else if (saved.mode == MissionMode.OPERATION) " / Operation stage ${saved.operationStage}/3"
+        else if (saved.mode == MissionMode.TRAINING) " / Training"
         else if (saved.mode == MissionMode.EXPANSION) " / Expansion"
         else if (saved.mode == MissionMode.ENDLESS) " / Endless"
         else if (saved.mode == MissionMode.FRONTLINE) " / Shifting Front"

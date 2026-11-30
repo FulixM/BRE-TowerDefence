@@ -3,6 +3,7 @@ package io.felixmenzel.towerdefence.ui
 import com.badlogic.gdx.graphics.Color
 import io.felixmenzel.towerdefence.simulation.BattleMap
 import io.felixmenzel.towerdefence.simulation.Difficulty
+import io.felixmenzel.towerdefence.simulation.Training
 import io.felixmenzel.towerdefence.simulation.RailModule
 import io.felixmenzel.towerdefence.simulation.RemixScore
 import io.felixmenzel.towerdefence.simulation.ResearchLoadout
@@ -49,6 +50,8 @@ internal fun HudCanvas.drawMissionSetup(
     toggleEndless: () -> Unit,
     toggleOperation: () -> Unit,
     toggleExpansion: () -> Unit,
+    nextTraining: Int?,
+    toggleTraining: () -> Unit,
     cycleModule: () -> Unit,
     toggleRailModule: () -> Unit,
     openWorkshop: () -> Unit,
@@ -69,6 +72,10 @@ internal fun HudCanvas.drawMissionSetup(
     }
     val mapLabel = if (mode == MissionMode.EXPANSION) Expansion.TITLE else pendingMap.title
     text("${mode.title}$waveLabel / $mapLabel", 182f, 532f, 0.9f, MUTED, 410f)
+    if (nextTraining != null) {
+        button(if (mode == MissionMode.TRAINING) "Campaign" else "Training ${nextTraining + 1}/5",
+            182f, 496f, 166f, 28f, accent = CYAN, scale = 0.76f, action = toggleTraining)
+    }
     button(if (mode == MissionMode.EXPANSION) "Campaign" else "Expansion",
         396f, 496f, 94f, 28f, accent = CYAN, scale = 0.74f, action = toggleExpansion)
     button(if (mode == MissionMode.OPERATION) "Campaign" else "Operation",
@@ -82,15 +89,20 @@ internal fun HudCanvas.drawMissionSetup(
         MissionMode.CAMPAIGN, MissionMode.ENDLESS -> BattleMap.campaignMaps.drop(mapPage * MAPS_PER_PAGE).take(MAPS_PER_PAGE)
         MissionMode.QUICK -> BattleMap.campaignMaps.take(MAPS_PER_PAGE)
         MissionMode.EXPANSION -> listOf(BattleMap.CORRIDOR)
+        MissionMode.TRAINING -> listOf(pendingMap)
         MissionMode.OPERATION -> listOf(Operation.opening, OperationRoute.SALT.map, OperationRoute.GLASS.map, Operation.finale)
     }
-    val cardColumns = if (mode == MissionMode.FRONTLINE || mode == MissionMode.EXPANSION) maps.size else MAPS_PER_PAGE
+    val cardColumns = if (mode == MissionMode.FRONTLINE || mode == MissionMode.EXPANSION || mode == MissionMode.TRAINING) maps.size else MAPS_PER_PAGE
     val mapGap = 12f
     val mapWidth = (636f - mapGap * (cardColumns - 1)) / cardColumns
     for ((index, map) in maps.withIndex()) {
         val x = 182f + index * (mapWidth + mapGap)
         rect(x, 345f, mapWidth, 145f, BACKGROUND)
-        if (mode == MissionMode.EXPANSION) {
+        if (mode == MissionMode.TRAINING) {
+            text(map.title, x + 12f, 473f, 0.92f, CYAN)
+            val reward = Training.rewards[Training.maps.indexOf(map)].joinToString(" and ") { it.title }
+            text("Win this mission to unlock $reward.", x + 12f, 447f, 0.81f, MUTED)
+        } else if (mode == MissionMode.EXPANSION) {
             text("FRONTIER", x + 12f, 473f, 0.92f, CYAN)
             text("Choose a sector after each of the first three waves.", x + 12f, 447f, 0.81f, MUTED)
         } else if (mode == MissionMode.OPERATION) {

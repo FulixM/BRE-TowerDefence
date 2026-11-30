@@ -55,6 +55,7 @@ object DesktopSmokeTest {
     }
 
     private const val PROFILE_NAME = "bre-tower-defence-smoke"
+    private const val TRAINING_PROFILE = "bre-tower-defence-smoke-training"
 
     private class SmokeApplication : ApplicationAdapter() {
         private var game = Main(PROFILE_NAME)
@@ -71,6 +72,7 @@ object DesktopSmokeTest {
         private var expectedRefund = 0
         private var checkpointGold = 0
         private var screenshotWritten = false
+        private var regularSnapshot = emptyMap<String, Any?>()
         private var normalCapHeight = 0f
         private var normalNativeCapHeight = 0f
 
@@ -731,8 +733,53 @@ object DesktopSmokeTest {
                     writeScreenshot("-expansion-complete")
                     key(Input.Keys.SPACE)
                     check(simulation.state == GameState.RUNNING && simulation.wave == 4)
+                    game.dispose()
+                    regularSnapshot = Gdx.app.getPreferences(PROFILE_NAME).get().toMap()
+                    game = Main(PROFILE_NAME, developerMode = true)
+                    createGame()
+                }
+                380 -> {
+                    check(!simulation.isUnlocked(TowerType.RAIL))
+                    key(Input.Keys.F12)
+                }
+                381 -> {
+                    writeScreenshot("-developer-menu")
+                    click(332f, 368f)
+                    click(332f, 293f)
+                    simulation = privateField(screen, "simulation")
+                    check(TowerType.entries.all(simulation::isUnlocked))
+                    clearOperationStage()
+                }
+                382 -> {
+                    game.dispose()
+                    check(regularSnapshot == Gdx.app.getPreferences(PROFILE_NAME).get().toMap())
+                    Gdx.app.getPreferences(TRAINING_PROFILE).clear()
+                    Gdx.app.getPreferences(TRAINING_PROFILE).flush()
+                    game = Main(TRAINING_PROFILE)
+                    createGame()
+                }
+                383 -> {
+                    check(simulation.mode == MissionMode.TRAINING && simulation.battleMap == BattleMap.CORRIDOR)
+                    check(TowerType.entries.count(simulation::isUnlocked) == 3)
+                    writeScreenshot("-training-start")
+                    clearOperationStage()
+                }
+                384 -> {
+                    check(Gdx.app.getPreferences(TRAINING_PROFILE).getInteger("profile.training-cleared") == 1)
+                    click(332f, 293f)
+                    simulation = privateField(screen, "simulation")
+                    check(simulation.battleMap == BattleMap.IRON_BASIN)
+                    check(simulation.isUnlocked(TowerType.RAIL) && !simulation.isUnlocked(TowerType.SUNDER))
+                    clearOperationStage()
+                }
+                385 -> {
+                    check(Gdx.app.getPreferences(TRAINING_PROFILE).getInteger("profile.training-cleared") == 2)
+                    game.dispose()
+                    game = Main(TRAINING_PROFILE)
+                    createGame()
+                    check(simulation.battleMap == BattleMap.GLASS_FORK && simulation.isUnlocked(TowerType.SUNDER))
                     screenshotWritten = true
-                    println("Desktop smoke passed for campaign, Shifting Front, Endless, Operation and Expansion.")
+                    println("Desktop smoke passed for the existing modes, training unlocks and isolated developer sessions.")
                     Gdx.app.exit()
                 }
             }
@@ -1071,6 +1118,8 @@ object DesktopSmokeTest {
             Gdx.app.clipboard.contents = previousClipboard.orEmpty()
             Gdx.app.getPreferences(PROFILE_NAME).clear()
             Gdx.app.getPreferences(PROFILE_NAME).flush()
+            Gdx.app.getPreferences(TRAINING_PROFILE).clear()
+            Gdx.app.getPreferences(TRAINING_PROFILE).flush()
             check(screenshotWritten) { "Smoke application closed before completing all checks" }
         }
 

@@ -12,7 +12,7 @@ fun main() {
     // This handles macOS support and helps on Windows.
     if (StartupHelper.startNewJvmIfRequired())
       return
-    Lwjgl3Application(Main(), Lwjgl3ApplicationConfiguration().apply {
+    Lwjgl3Application(Main(developerMode = java.lang.Boolean.getBoolean("bre.dev")), Lwjgl3ApplicationConfiguration().apply {
         setTitle("BRE Tower Defence")
         setHdpiMode(com.badlogic.gdx.graphics.glutils.HdpiMode.Logical)
         setSamples(4)
