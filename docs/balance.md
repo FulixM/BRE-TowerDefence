@@ -10,6 +10,16 @@ For current values, see [Tower.kt](../core/src/main/kotlin/io/felixmenzel/towerd
 
 The reference plans use public commands and earned gold. They build in a fixed order between waves, then upgrade in construction order. The short Switchback probe stops after four towers and continues buying upgrades. Each wave has a simulated timeout.
 
+## Endless
+
+Enemy health multiplies by 1.28 per wave during ordinary play. Spawn gaps
+shrink from 48 ticks to a floor of 14 ticks. The roster grows from 10 to 70
+enemies per wave, and a Commander appears every fifth wave.
+
+A 13-tower mixed defence on The Corridor on Normal kept all 20 lives through
+wave 9. It finished wave 11 with eight lives and fell in wave 12. Towers and
+upgrades used only starting gold and combat earnings.
+
 ## Shifting Front on Twin Locks
 
 Two rear guards use the previous route in each shift. They spawn 5th and 9th in wave 3, then 6th and 10th in wave 6. The total enemy roster and spawn cadence stay the same.
@@ -21,6 +31,35 @@ Two rear guards use the previous route in each shift. They spawn 5th and 9th in 
 | Wave 6, Rapid | 1 | 2 |
 
 These are fixed build orders in `FrontlineTest` using earned gold. With the delayed Rail in wave 3 and delayed Rapid in wave 6, the relocated tower hits more distinct enemies on the new main route and the defense takes no leaks.
+
+## Confluence
+
+The two entries give a forward tower coverage on one approach. The shared lane gives a central defense time to engage either approach and the rear guard. Confluence uses flat ground so both build orders can be compared with the same range rules.
+
+| Normal difficulty build | Waves cleared | Base lives |
+| --- | ---: | ---: |
+| Pulse, Cannon, Frost and Rail at the junction and along the shared lane | 6 | 20/20 |
+| Forward Pulse, shared support and a Pulse relocation before wave 4 | 6 | 20/20 |
+
+In `ConfluenceTest`, the same wave 3 checkpoint starts the two versions of wave 4. With the Pulse held in place, one enemy reaches the core. After relocation, the Pulse hits eight distinct enemies on the new approach and its echo hits one of the two rear guards before the merge. The relocated defense has no leaks in this probe.
+
+## Expanded Classic campaign
+
+The reference defenses buy towers and upgrades with earned gold. Each route
+was played from wave 1 through wave 20 with the new signature assaults.
+
+| Map and route | Normal lives | Veteran lives |
+| --- | ---: | ---: |
+| Ember Ridge | 20/20 | 12/12 |
+| Salt Causeway | 20/20 | 4/12 |
+| Glass Fork, lower | 20/20 | 3/12 |
+| Glass Fork, upper | 20/20 | 6/12 |
+| Iron Basin, lower | 20/20 | 10/12 |
+| Iron Basin, upper | 20/20 | 12/12 |
+
+On Salt Causeway, Pulse and Frost buy time on the approach and a second line
+covers the final ramp. The Iron Basin lower route calls for early upgrades at
+the exit of the shortcut and reinforcements near the core from wave 15.
 
 ## Crosswind Pass and Vanguard
 

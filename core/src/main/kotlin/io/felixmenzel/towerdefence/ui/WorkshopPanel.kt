@@ -16,6 +16,8 @@ import io.felixmenzel.towerdefence.ui.HudPalette.WHITE
 internal fun HudCanvas.drawWorkshop(
     progress: ResearchProgress,
     message: String,
+    mapPage: Int,
+    selectMapPage: (Int) -> Unit,
     buy: (ResearchTrack) -> Unit,
     reset: () -> Unit,
     back: () -> Unit,
@@ -48,17 +50,19 @@ internal fun HudCanvas.drawWorkshop(
     for ((index, difficulty) in Difficulty.entries.withIndex()) {
         text(difficulty.title.take(3), tableColumns[index], 372f, 0.73f, MUTED)
     }
-    for ((index, map) in BattleMap.entries.withIndex()) {
+    val maps = BattleMap.campaignMaps.drop(mapPage * MAPS_PER_PAGE).take(MAPS_PER_PAGE)
+    for ((index, map) in maps.withIndex()) {
         val y = 319f - index * 34f
         rect(531f, y, 271f, 30f, PANEL)
         text(map.title, 541f, y + 20f, 0.73f, WHITE)
         for ((column, difficulty) in Difficulty.entries.withIndex()) {
             val best = progress.best(map, difficulty)
-            val color = if (best == MissionMode.CAMPAIGN.waveCount) GOLD else WHITE
+            val color = if (best == MissionMode.CAMPAIGN.waveCount(map)) GOLD else WHITE
             text(best.toString(), tableColumns[column] + 3f, y + 20f, 0.73f, color)
         }
     }
     text("Best waves cleared", 541f, 202f, 0.7f, MUTED)
+    drawMapPageControls(mapPage, 622f, 161f, selectMapPage)
     if (message.isNotEmpty()) text(message, 182f, 175f, 0.72f, CYAN)
     button("Back [Esc]", 182f, 110f, 180f, 38f, scale = 0.82f, action = back)
     button("Refund all upgrades", 616f, 110f, 186f, 38f, progress.available < progress.earned,

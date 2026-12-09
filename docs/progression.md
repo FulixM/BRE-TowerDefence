@@ -6,10 +6,11 @@ counts on easier difficulties as well. Clearing wave 10 on Veteran for the
 first time earns up to six points on that map. A defeat records every cleared
 wave. Repeating a personal best pays no additional points.
 
-The four maps offer 48 points in total. The Workshop has four tracks with five
-ranks each. Ranks cost 1, 2, 2, 3 and 4 research points, so a player can buy all
-20 ranks after mastering every map on Veteran. The first points offer a choice
-between immediate buying power and bonuses that benefit later waves.
+The eight Classic maps offer up to 96 points. The Workshop has four tracks with
+five ranks each. Ranks cost 1, 2, 2, 3 and 4 research points. Mastering any four
+maps on Veteran provides the 48 points needed to buy all 20 ranks. The first
+points offer a choice between immediate buying power and bonuses for later
+waves.
 
 | Track | Per rank | Maximum |
 | --- | --- | --- |
@@ -26,5 +27,6 @@ retain their existing XP and tower modules.
 
 The local profile stores the best cleared wave for each map and difficulty and
 the ranks purchased. The unspent balance is calculated from those values.
-Older profiles retain XP and unlocks, and begin recording mastery with their
-next finished Classic campaign. Older checkpoints retain their original setup.
+Older profiles retain XP, unlocks and recorded mastery. Each new map starts
+with zero cleared waves in the Workshop. Older checkpoints resume with the
+original mission setup.

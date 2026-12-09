@@ -12,12 +12,22 @@ class GameSimulation(
     val mode: MissionMode = MissionMode.CAMPAIGN,
     val railModule: RailModule = RailModule.STANDARD,
     research: ResearchLoadout = ResearchLoadout.EMPTY,
-    val elevatedTerrain: Boolean = mode.supportsElevation,
+    val elevatedTerrain: Boolean = mode.supportsElevation && battleMap != BattleMap.CONFLUENCE,
     val gridPlacement: Boolean = seed == null || elevatedTerrain,
+    val operationRoute: OperationRoute? = null,
+    private val initialOperationReserve: Boolean = operationRoute != null,
+    val trainingCleared: Int? = null,
 ) {
     init {
         require(mode.supports(battleMap, seed) && (!elevatedTerrain || mode.supportsElevation))
         require(seed == null || !gridPlacement || elevatedTerrain)
+        require(mode != MissionMode.FACTION_REMIX || gridPlacement)
+        require(if (mode == MissionMode.OPERATION) Operation.validStage(battleMap, operationRoute)
+            else operationRoute == null)
+        require(!initialOperationReserve || operationRoute != null)
+        require(mode != MissionMode.EXPANSION || gridPlacement)
+        require(trainingCleared == null || trainingCleared in 0..Training.maps.size)
+        require(mode != MissionMode.TRAINING || Training.validStage(battleMap, trainingCleared))
     }
 
     val research = if (ResearchLoadout.appliesTo(mode, seed)) research else ResearchLoadout.EMPTY
@@ -27,13 +37,40 @@ class GameSimulation(
     val tremorModule = if (fieldRank >= TremorModule.REQUIRED_RANK) tremorModule else TremorModule.STANDARD
     private var selectedUpperRoute = false
     private val routeWave: Int get() = if (state == GameState.PREPARING) wave + 1 else wave
-    val useUpperRoute: Boolean get() = if (mode == MissionMode.FRONTLINE) routeWave in 3..5 else selectedUpperRoute
+    val useUpperRoute: Boolean get() = if (mode == MissionMode.FRONTLINE) mode.frontlineUpperRoute(battleMap, routeWave) else selectedUpperRoute
     val hasRearGuard: Boolean get() = waves.getOrNull(routeWave - 1)?.rearGuardSlots?.isNotEmpty() == true
-    val path: List<Waypoint> get() = if (useUpperRoute) checkNotNull(battleMap.alternatePath) else battleMap.path
+    private var expansionRoute = if (mode == MissionMode.EXPANSION) Expansion.route(emptyList()) else emptyList()
+    private var expansionSegments = expansionRoute.zipWithNext()
+    private val mutableExpansionTiles = mutableListOf<ExpansionTile>()
+    val expansionTiles: List<ExpansionTile> = Collections.unmodifiableList(mutableExpansionTiles)
+    val frontierX: Int get() = if (mode == MissionMode.EXPANSION) Expansion.frontier(expansionTiles.size) else 0
+    val needsExpansion: Boolean get() = mode == MissionMode.EXPANSION && state == GameState.PREPARING &&
+        wave in 1 until totalWaves && expansionTiles.size < wave
+
+    fun expand(tile: ExpansionTile): ActionResult {
+        if (!needsExpansion) return ActionResult(false, "Clear a wave before opening another sector")
+        mutableExpansionTiles += tile
+        refreshExpansionRoute()
+        gold += tile.bonusGold
+        lastBuildUndoable = false
+        return ActionResult(true, "${tile.title} opened a new sector")
+    }
+
+    private fun refreshExpansionRoute() {
+        expansionRoute = Expansion.route(expansionTiles)
+        expansionSegments = expansionRoute.zipWithNext()
+    }
+
+    val path: List<Waypoint> get() = when {
+        mode == MissionMode.EXPANSION -> expansionRoute
+        useUpperRoute -> checkNotNull(battleMap.alternatePath)
+        else -> battleMap.path
+    }
     val inactivePath: List<Waypoint>? get() = if (useUpperRoute) battleMap.path else battleMap.alternatePath
     val challenge: RemixChallenge? = seed?.takeIf { it in RemixChallenge.SEED_RANGE }?.let {
-        RemixChallenge(battleMap, difficulty, it, elevatedTerrain, gridPlacement)
+        RemixChallenge(battleMap, difficulty, it, elevatedTerrain, gridPlacement, mode == MissionMode.FACTION_REMIX)
     }
+    val enemyFaction: EnemyFaction? get() = challenge?.faction
     private val mutableEnemies = mutableListOf<Enemy>()
     private val mutableTowers = mutableListOf<Tower>()
     private val mutableShots = mutableListOf<Shot>()
@@ -54,13 +91,43 @@ class GameSimulation(
         private set
     var leakedEnemies = 0
         private set
-    val totalWaves = mode.waveCount
+    val operationStage: Int get() = if (mode == MissionMode.OPERATION) Operation.stage(battleMap) else 0
+    val awaitingOperationAdvance: Boolean
+        get() = state == GameState.WON && operationStage in 1 until Operation.STAGES
+    var operationReserveAvailable = initialOperationReserve
+        private set
+
+    fun advanceOperation(route: OperationRoute? = null): GameSimulation? {
+        if (!awaitingOperationAdvance) return null
+        val nextRoute = if (operationStage == 1) route ?: return null
+            else if (route == null) checkNotNull(operationRoute) else return null
+        val nextMap = if (operationStage == 1) nextRoute.map else Operation.finale
+        return GameSimulation(nextMap, difficulty, fieldRank = fieldRank, tremorModule = tremorModule,
+            mode = MissionMode.OPERATION, railModule = railModule, operationRoute = nextRoute,
+            initialOperationReserve = operationStage == 1 || operationReserveAvailable, trainingCleared = trainingCleared)
+    }
+
+    val isEndless = mode == MissionMode.ENDLESS
+    val totalWaves = mode.waveCount(battleMap)
+    val clearedWaves: Int get() = if (state == GameState.RUNNING || state == GameState.LOST) wave - 1 else wave
     private val corridorCampaign = mode == MissionMode.CAMPAIGN && battleMap == BattleMap.CORRIDOR
-    private val waves = List(totalWaves) { index ->
+    private val waves = List(if (isEndless) 0 else totalWaves) { index ->
         val number = index + 1
-        val plan = mode.plan(number, seed)
+        val plan = mode.plan(battleMap, number, seed)
         if (corridorCampaign && number == Marshal.WAVE) plan.withMarshal() else plan
     }
+    private var endlessPlanWave = 0
+    private var endlessPlan: WavePlan? = null
+
+    private fun planAt(number: Int): WavePlan {
+        if (!isEndless) return waves[number - 1]
+        if (endlessPlanWave != number) {
+            endlessPlan = EndlessWaves.plan(number)
+            endlessPlanWave = number
+        }
+        return checkNotNull(endlessPlan)
+    }
+
     private val bossSlot = if (corridorCampaign) {
         waves[Bastion.WAVE - 1].enemies.indexOfLast { it == EnemyType.ARMORED }
     } else -1
@@ -87,8 +154,8 @@ class GameSimulation(
     var eliteActive = false
         private set
     val canOfferElite: Boolean get() = mode == MissionMode.CAMPAIGN && state == GameState.PREPARING && wave + 1 == ELITE_WAVE
-    val waveReward: Int get() = rewardFor(wave, eliteActive)
-    val nextWaveReward: Int get() = rewardFor(wave + 1, eliteOffered)
+    val waveReward: Int get() = rewardFor(if (isEndless) wave.coerceAtMost(20) else wave, eliteActive)
+    val nextWaveReward: Int get() = rewardFor(if (isEndless) (wave + 1).coerceAtMost(20) else wave + 1, eliteOffered)
     private var waveLeaks = 0
     private var waveEchoHits = 0
     val nextWaveDescription: String get() = waveDescription((wave + 1).coerceAtMost(totalWaves))
@@ -100,21 +167,58 @@ class GameSimulation(
     var echoDelayed = false
         private set
     val canChooseEchoDelay: Boolean
-        get() = mode == MissionMode.FRONTLINE && state == GameState.PREPARING && !echoDelaySpent && echo.recordedCount > 0
+        get() = (mode == MissionMode.FRONTLINE || operationReserveAvailable && operationRoute == OperationRoute.GLASS) &&
+            state == GameState.PREPARING && !echoDelaySpent && echo.recordedCount > 0
     val echoPreviewTicks: Long? get() = echo.firstRecordedDelay?.plus(if (echoDelayed) ECHO_DELAY_TICKS else 0L)
     val canMoveTower: Boolean
-        get() = mode == MissionMode.FRONTLINE && state == GameState.PREPARING && wave > 0 && !towerMoved
+        get() = (mode == MissionMode.FRONTLINE || operationReserveAvailable && operationRoute == OperationRoute.SALT) &&
+            state == GameState.PREPARING && wave > 0 && !towerMoved
+
+    val hasConfluenceObjective get() = battleMap == BattleMap.CONFLUENCE && mode == MissionMode.FRONTLINE
+    var confluenceMedalEarned = false
+        private set
+    private var confluenceTowerId: Long? = null
+    private var confluenceMainHit = false
+    private var confluenceRearHit = false
+
+    private fun observeConfluenceHit(shot: Shot) {
+        if (wave != 4 || confluenceTowerId == null) return
+        val alreadyHit = if (shot.isEcho) confluenceRearHit else confluenceMainHit
+        if (alreadyHit) return
+        val firstId = nextEnemyId - spawnedThisWave
+        val rearGuard = planAt(wave).rearGuardSlots
+        val hit = mutableEnemies.any { enemy ->
+            enemy.id in shot.hitEnemyIds && enemy.x < CONFLUENCE_MERGE_X &&
+                ((enemy.id - firstId).toInt() in rearGuard) == shot.isEcho
+        }
+        if (hit && shot.isEcho) confluenceRearHit = true
+        if (hit && !shot.isEcho) confluenceMainHit = true
+    }
 
     private val damageWave = mutableMapOf<TowerType, Double>()
     private val damageRun = mutableMapOf<TowerType, Double>()
+    private val healthWave = mutableMapOf<TowerType, Double>()
+    private val healthRun = mutableMapOf<TowerType, Double>()
+    private val shieldWave = mutableMapOf<TowerType, Double>()
+    private val shieldRun = mutableMapOf<TowerType, Double>()
 
     internal fun damageByTowerType(wholeRun: Boolean): Map<TowerType, Double> =
         Collections.unmodifiableMap(if (wholeRun) damageRun else damageWave)
 
-    private fun recordDamage(source: TowerType, amount: Double) {
-        if (amount <= 0.0) return
-        damageWave[source] = (damageWave[source] ?: 0.0) + amount
-        damageRun[source] = (damageRun[source] ?: 0.0) + amount
+    internal fun damageParts(type: TowerType, wholeRun: Boolean): Pair<Double, Double> =
+        ((if (wholeRun) healthRun else healthWave)[type] ?: 0.0) to
+            ((if (wholeRun) shieldRun else shieldWave)[type] ?: 0.0)
+
+    private fun recordDamage(source: TowerType, health: Double, shield: Double) {
+        fun add(totals: MutableMap<TowerType, Double>, damage: Double) {
+            if (damage > 0) totals[source] = (totals[source] ?: 0.0) + damage
+        }
+        add(damageWave, health + shield)
+        add(damageRun, health + shield)
+        add(healthWave, health)
+        add(healthRun, health)
+        add(shieldWave, shield)
+        add(shieldRun, shield)
     }
 
     private val onTowerDamage = ::recordDamage
@@ -135,7 +239,7 @@ class GameSimulation(
 
         if (remainingToSpawn > 0 && tick >= nextSpawnTick) {
             spawnEnemy()
-            nextSpawnTick = tick + waves[wave - 1].intervals[spawnedThisWave - 1]
+            nextSpawnTick = tick + planAt(wave).intervals[spawnedThisWave - 1]
         }
         for (enemy in mutableEnemies) enemy.update(STEP_SECONDS)
         collectDefeatedEnemies()
@@ -160,8 +264,10 @@ class GameSimulation(
             val shot = tower.update(tick, mutableEnemies) ?: continue
             mutableShots.add(shot)
             echo.record(tower, shot)
+            if (tower.id == confluenceTowerId) observeConfluenceHit(shot)
         }
-        waveEchoHits += echo.replay(tick, mutableEnemies, mutableShots)
+        val onEchoShot = if (wave == 4 && confluenceTowerId != null) ::observeConfluenceHit else null
+        waveEchoHits += echo.replay(tick, mutableEnemies, mutableShots, onEchoShot)
         collectDefeatedEnemies()
         if (remainingToSpawn == 0 && mutableEnemies.isEmpty()) {
             gold += waveReward
@@ -172,6 +278,11 @@ class GameSimulation(
     }
 
     private fun recordWave(cleared: Boolean) {
+        if (wave == 4 && cleared) {
+            confluenceMedalEarned = confluenceMainHit && confluenceRearHit
+            confluenceTowerId = null
+        }
+        if (isEndless && mutableWaveReports.size == TOTAL_WAVES) mutableWaveReports.removeAt(0)
         mutableWaveReports += WaveReport(wave, waveLeaks, waveEchoHits, eliteActive, cleared)
     }
 
@@ -186,6 +297,7 @@ class GameSimulation(
 
     fun startWave(): ActionResult {
         if (state != GameState.PREPARING) return ActionResult(false, "Finish the current wave first")
+        if (needsExpansion) return ActionResult(false, "Choose the next sector first")
         lastBuildUndoable = false
         wave++
         eliteActive = eliteOffered
@@ -193,11 +305,16 @@ class GameSimulation(
         waveLeaks = 0
         waveEchoHits = 0
         damageWave.clear()
+        healthWave.clear()
+        shieldWave.clear()
         echo.startWave(tick, if (echoDelayed) ECHO_DELAY_TICKS else 0L)
-        if (echoDelayed) echoDelaySpent = true
+        if (echoDelayed) {
+            echoDelaySpent = true
+            if (operationStage > 0) operationReserveAvailable = false
+        }
         echoDelayed = false
         spawnedThisWave = 0
-        remainingToSpawn = waves[wave - 1].enemies.size
+        remainingToSpawn = planAt(wave).enemies.size
         nextSpawnTick = tick + 1L
         state = GameState.RUNNING
         return ActionResult(true, "Wave $wave incoming")
@@ -225,7 +342,9 @@ class GameSimulation(
         val tower = mutableTowers[index]
         val saved = tower.checkpoint().copy(x = position.x, y = position.y)
         mutableTowers[index] = createTower(tower.type, position.x, position.y, id).also { it.restore(saved) }
+        if (hasConfluenceObjective && wave == 3 && id == echo.recordedTowerId) confluenceTowerId = id
         towerMoved = true
+        if (operationStage > 0) operationReserveAvailable = false
         invalidateBuildUndo(id)
         return ActionResult(true, "${tower.type.title} moved. Recorded echoes stay behind.", id)
     }
@@ -235,14 +354,17 @@ class GameSimulation(
         if (battleMap.alternatePath == null) return ActionResult(false, "This map has a single route")
         if (state != GameState.PREPARING) return ActionResult(false, "Switch routes between waves")
         selectedUpperRoute = !selectedUpperRoute
-        return ActionResult(true, if (useUpperRoute) "Next wave uses the upper lock" else "Next wave uses the lower lock")
+        val route = if (useUpperRoute) "upper" else "lower"
+        return ActionResult(true, "Next wave uses the $route route")
     }
 
-    fun isUnlocked(type: TowerType): Boolean = fieldRank >= type.requiredRank
+    fun isUnlocked(type: TowerType): Boolean = Training.unlocked(type, trainingCleared, fieldRank)
+
+    internal fun unlockRequirement(type: TowerType): String = Training.requirement(type, trainingCleared)
 
     fun buildTower(type: TowerType, x: Double, y: Double): ActionResult {
         if (!canManageTowers()) return ActionResult(false, "Restart to build again")
-        if (!isUnlocked(type)) return ActionResult(false, "${type.title} unlocks at field rank ${type.requiredRank}")
+        if (!isUnlocked(type)) return ActionResult(false, "${type.title} unlocks after ${unlockRequirement(type)}")
         placementError(x, y)?.let { return ActionResult(false, it) }
         if (gold < type.cost) return ActionResult(false, "Need ${type.cost} gold for ${type.title}")
         val position = checkNotNull(buildPosition(x, y))
@@ -340,7 +462,9 @@ class GameSimulation(
         if (x < BUILD_MARGIN || x > WORLD_WIDTH - BUILD_MARGIN || y < BUILD_MARGIN || y > WORLD_HEIGHT - BUILD_MARGIN) {
             return "Keep the tower inside the map"
         }
-        for ((start, end) in battleMap.buildSegments) {
+        if (x < frontierX) return "Open this sector before building"
+        val segments = if (mode == MissionMode.EXPANSION) expansionSegments else battleMap.buildSegments
+        for ((start, end) in segments) {
             if (distanceToSegmentSquared(x, y, start, end) < PATH_CLEARANCE * PATH_CLEARANCE) return "Keep the route clear"
         }
         if (mutableTowers.any { (it.x - x) * (it.x - x) + (it.y - y) * (it.y - y) < TOWER_SPACING * TOWER_SPACING }) {
@@ -350,28 +474,32 @@ class GameSimulation(
     }
 
     fun hasCommanders(waveNumber: Int): Boolean =
-        waves.getOrNull(waveNumber - 1)?.commanderSlots?.isNotEmpty() == true
+        waveNumber in 1..totalWaves && planAt(waveNumber).commanderSlots.isNotEmpty()
 
     fun waveName(waveNumber: Int): String? =
         when {
             corridorCampaign && waveNumber == Bastion.WAVE -> "Bastion"
             corridorCampaign && waveNumber == Marshal.WAVE -> "Marshal"
-            else -> mode.waveName(waveNumber)
+            else -> mode.waveName(battleMap, waveNumber, seed)
         }
 
     fun waveDescription(waveNumber: Int): String {
         require(waveNumber in 1..totalWaves)
         return if (waveNumber == Bastion.WAVE && bossWaveDescription != null) bossWaveDescription
-        else waves[waveNumber - 1].description
+        else planAt(waveNumber).description
     }
 
     internal fun checkpoint(): MissionCheckpoint? {
-        if (state != GameState.PREPARING || wave == 0 && nextTowerId == 1L && !useUpperRoute) return null
+        if (state != GameState.PREPARING && !awaitingOperationAdvance) return null
+        if (operationStage == 0 && mode != MissionMode.EXPANSION && wave == 0 && nextTowerId == 1L && !useUpperRoute) return null
         return MissionCheckpoint(
             battleMap, difficulty, seed, fieldRank, tremorModule, useUpperRoute,
             tick, wave, gold, lives, kills, leakedEnemies, nextEnemyId, nextTowerId, eliteOffered,
             mutableTowers.map(Tower::checkpoint), echo.checkpoint(), waveReports.toList(), mode, railModule, research, elevatedTerrain, gridPlacement,
             lastBuildUndoable, towerMoved, echoDelaySpent, echoDelayed, damageWave.toMap(), damageRun.toMap(),
+            operationRoute, operationReserveAvailable, expansionTiles.toList(), trainingCleared,
+            healthWave.toMap(), healthRun.toMap(), shieldWave.toMap(), shieldRun.toMap(),
+            echo.recordedTowerId.takeIf { hasConfluenceObjective }, confluenceTowerId, confluenceMedalEarned,
         )
     }
 
@@ -387,14 +515,27 @@ class GameSimulation(
         waveEchoHits = 0
         tick = 0L
         gold = startingGold
+        if (mode == MissionMode.EXPANSION) {
+            mutableExpansionTiles.clear()
+            refreshExpansionRoute()
+        }
         lives = difficulty.startingLives
         wave = 0
         selectedUpperRoute = false
         towerMoved = false
+        operationReserveAvailable = initialOperationReserve
         echoDelaySpent = false
         echoDelayed = false
         damageWave.clear()
+        healthWave.clear()
+        shieldWave.clear()
         damageRun.clear()
+        healthRun.clear()
+        shieldRun.clear()
+        confluenceTowerId = null
+        confluenceMainHit = false
+        confluenceRearHit = false
+        confluenceMedalEarned = false
         bossBreached = false
         kills = 0
         leakedEnemies = 0
@@ -410,7 +551,7 @@ class GameSimulation(
     private fun canManageTowers() = state == GameState.PREPARING || state == GameState.RUNNING
 
     private fun spawnEnemy() {
-        val plan = waves[wave - 1]
+        val plan = planAt(wave)
         val type = plan.enemies[spawnedThisWave]
         val elite = eliteActive && spawnedThisWave < ELITE_COUNT
         val boss = wave == Bastion.WAVE && spawnedThisWave == bossSlot
@@ -429,9 +570,13 @@ class GameSimulation(
             isCommander -> Commander.HEALTH_MULTIPLIER
             else -> 1.0
         }
-        val health = type.baseHealth * mode.healthMultiplier(wave) * difficulty.healthMultiplier * healthFactor
+        val health = type.baseHealth * mode.healthMultiplier(wave, battleMap) * difficulty.healthMultiplier * healthFactor
         val relays = if (marshal) mutableEnemies.filter { it.isMarshalRelay } else null
-        val speed = if (relay) EnemyType.ARMORED.baseSpeed else type.baseSpeed
+        val speed = when {
+            relay -> EnemyType.ARMORED.baseSpeed
+            isEndless -> type.baseSpeed * EndlessWaves.speed(wave)
+            else -> type.baseSpeed
+        }
         val route = if (spawnedThisWave in plan.rearGuardSlots) checkNotNull(inactivePath) else path
         mutableEnemies += Enemy(nextEnemyId++, route, speed, health, type,
             isElite = elite, isBoss = boss || marshal, isCommander = isCommander, escortCommander = escortCommander,
@@ -462,26 +607,30 @@ class GameSimulation(
             25 + wave * 5 + if (elite) ELITE_REWARD else 0
 
         internal fun restore(save: MissionCheckpoint): GameSimulation? {
-            if (!save.hasValidFrontlineAndDamage() || !save.mode.supports(save.map, save.seed) || save.elevatedTerrain && !save.mode.supportsElevation ||
-                save.seed != null && save.gridPlacement && !save.elevatedTerrain || save.wave !in 0 until save.mode.waveCount || save.tick !in 0..Long.MAX_VALUE / 2 ||
+            if (!save.hasValidDamageSplitAndMedal() || !save.hasValidTraining() || !save.hasValidExpansion() || !save.hasValidOperation() || !save.hasValidFrontlineAndDamage() || !save.mode.supports(save.map, save.seed) || save.elevatedTerrain && !save.mode.supportsElevation ||
+                save.seed != null && save.gridPlacement && !save.elevatedTerrain ||
+                save.mode == MissionMode.FACTION_REMIX && !save.gridPlacement || !save.hasValidWave() || save.tick !in 0..Long.MAX_VALUE / 2 ||
                 save.gold < 0 || save.lives !in 1..save.difficulty.startingLives ||
                 save.leaked != save.difficulty.startingLives - save.lives || save.kills < 0 || save.fieldRank < 1 ||
                 save.useUpperRoute && save.map.alternatePath == null || save.eliteOffered && (save.mode != MissionMode.CAMPAIGN || save.wave + 1 != ELITE_WAVE)
             ) return null
 
-            val resolvedEnemies = (1..save.wave).sumOf { save.mode.plan(it, save.seed).enemies.size }
+            val resolvedEnemies = if (save.mode == MissionMode.ENDLESS) EndlessWaves.resolvedEnemies(save.wave)
+                else (1..save.wave).sumOf { save.mode.plan(save.map, it, save.seed).enemies.size }
             if (save.kills != resolvedEnemies - save.leaked || save.nextEnemyId != resolvedEnemies + 1L ||
                 save.nextTowerId <= 0L || save.nextTowerId > Long.MAX_VALUE / 2 ||
-                save.reports.size != save.wave || save.reports.sumOf { it.leaked } != save.leaked ||
-                save.reports.withIndex().any { (index, report) ->
-                    report.wave != index + 1 || !report.cleared || report.leaked < 0 || report.echoHits < 0 ||
-                        report.elite && (save.mode != MissionMode.CAMPAIGN || report.wave != ELITE_WAVE)
-                }
+                !save.hasValidReports()
             ) return null
 
             val game = GameSimulation(save.map, save.difficulty, save.seed, save.fieldRank, save.tremorModule, save.mode,
-                save.railModule, save.research, save.elevatedTerrain, save.gridPlacement)
+                save.railModule, save.research, save.elevatedTerrain, save.gridPlacement,
+                save.operationRoute, save.operationRoute != null && (save.operationReserveAvailable || save.towerMoved || save.echoDelaySpent),
+                save.trainingCleared)
             if (game.tremorModule != save.tremorModule || game.research != save.research) return null
+            if (save.mode == MissionMode.EXPANSION) {
+                game.mutableExpansionTiles.addAll(save.expansionTiles)
+                game.refreshExpansionRoute()
+            }
             var previousTowerId = 0L
             for (tower in save.towers) {
                 if (tower.id <= previousTowerId || tower.id >= save.nextTowerId || tower.level !in 1..Tower.MAX_LEVEL ||
@@ -500,6 +649,8 @@ class GameSimulation(
 
             game.tick = save.tick
             game.wave = save.wave
+            if (save.wave == game.totalWaves) game.state = GameState.WON
+            game.operationReserveAvailable = save.operationReserveAvailable
             game.gold = save.gold
             game.lives = save.lives
             game.kills = save.kills
@@ -513,10 +664,16 @@ class GameSimulation(
             game.echoDelayed = save.echoDelayed
             game.damageWave.putAll(save.damageWave)
             game.damageRun.putAll(save.damageRun)
+            game.healthWave.putAll(save.healthWave)
+            game.healthRun.putAll(save.healthRun)
+            game.shieldWave.putAll(save.shieldWave)
+            game.shieldRun.putAll(save.shieldRun)
+            game.confluenceTowerId = save.confluenceTowerId
+            game.confluenceMedalEarned = save.confluenceMedalEarned
             game.eliteOffered = save.eliteOffered
             game.eliteActive = save.reports.lastOrNull()?.elite == true
             game.mutableWaveReports.addAll(save.reports)
-            game.echo.restore(save.echo)
+            game.echo.restore(save.echo, save.echoSourceId)
             return game
         }
 

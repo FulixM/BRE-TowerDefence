@@ -34,7 +34,7 @@ class MissionOptionsTest {
         assertNull(switchback.placementError(100.0, 160.0))
         assertNull(corridor.placementError(100.0, 410.0))
         assertNotNull(switchback.placementError(100.0, 410.0))
-        for (map in BattleMap.entries) {
+        for (map in BattleMap.campaignMaps) {
             val game = GameSimulation(map)
             for ((start, end) in game.path.zipWithNext()) {
                 val x = (start.x + end.x) / 2.0
