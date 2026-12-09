@@ -58,6 +58,8 @@ class Main(
             persistConfluenceMedal = {
                 persistChanges { preferences.putBoolean(CONFLUENCE_MEDAL_KEY, true) }
             },
+            sfxEnabled = preferences.getBoolean("audio.sfx", true),
+            persistSfx = { enabled -> persistChanges { preferences.putBoolean("audio.sfx", enabled) } },
             persistResearch = { research ->
                 persistChanges { preferences.putString(RESEARCH_KEY, research.encode()) }
             },

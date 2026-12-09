@@ -9,6 +9,7 @@ import com.badlogic.gdx.graphics.OrthographicCamera
 import com.badlogic.gdx.math.Matrix4
 import com.badlogic.gdx.math.Vector2
 import com.badlogic.gdx.utils.viewport.FitViewport
+import io.felixmenzel.towerdefence.audio.CombatAudio
 import io.felixmenzel.towerdefence.rendering.ScreenFonts
 import io.felixmenzel.towerdefence.rendering.WorldRenderer
 import io.felixmenzel.towerdefence.simulation.ActionResult
@@ -58,6 +59,8 @@ class DefenseScreen(
     private val developerMode: Boolean = false,
     private var confluenceMedal: Boolean = false,
     private val persistConfluenceMedal: () -> Unit = {},
+    sfxEnabled: Boolean = true,
+    private val persistSfx: (Boolean) -> Unit = {},
 ) : KtxScreen {
     private val camera = OrthographicCamera()
     private val viewport = FitViewport(WIDTH, HEIGHT, camera)
@@ -83,7 +86,17 @@ class DefenseScreen(
     private var newRemixBest = false
     private var newRelayHunter = false
     private var gainedResearch = 0
-    private val loop = FixedStepLoop { simulation.update() }
+    private val combatAudio = CombatAudio(sfxEnabled)
+    private val onEnemyEvent = combatAudio::enemy
+    private val loop = FixedStepLoop {
+        simulation.update(onEnemyEvent)
+        val shots = simulation.shots
+        for (index in shots.lastIndex downTo 0) {
+            val shot = shots[index]
+            if (shot.tick != simulation.tick) break
+            combatAudio.shot(shot)
+        }
+    }
     private var selectedTowerId: Long? = null
     private var buildType: TowerType? = null
     private var movePending = false
@@ -138,6 +151,10 @@ class DefenseScreen(
         override fun keyDown(keycode: Int): Boolean {
             if (keycode == Input.Keys.SHIFT_LEFT || keycode == Input.Keys.SHIFT_RIGHT) {
                 shiftKeys.add(keycode)
+                return true
+            }
+            if (keycode == Input.Keys.F8) {
+                toggleSfx()
                 return true
             }
             if (developerMode && keycode == Input.Keys.F12) {
@@ -240,6 +257,7 @@ class DefenseScreen(
                     else togglePause()
                 }
                 Input.Keys.Z -> if (!paused) undoLastBuild()
+                Input.Keys.X -> if (!paused && simulation.overdriveEnabled && simulation.state == GameState.RUNNING) activateOverdrive()
                 Input.Keys.U -> if (!paused) selectedTower()?.let { report(simulation.upgradeTower(it.id)) }
                 Input.Keys.T -> if (!paused) selectedTower()?.let { report(simulation.cycleTargetPriority(it.id)) }
                 Input.Keys.F -> if (!paused) doubleSpeed = !doubleSpeed
@@ -356,6 +374,7 @@ class DefenseScreen(
     }
 
     override fun hide() {
+        combatAudio.stop()
         shiftKeys.clear()
         saveCheckpoint()
         if (Gdx.input.inputProcessor === input) Gdx.input.inputProcessor = null
@@ -363,6 +382,7 @@ class DefenseScreen(
 
     override fun render(delta: Float) {
         messageTime = (messageTime - delta).coerceAtLeast(0f)
+        combatAudio.beginFrame(delta)
         val previousState = simulation.state
         if (!isModal()) {
             // Advancing separately preserves the loop's long-frame guard at both speeds.
@@ -467,6 +487,12 @@ class DefenseScreen(
         buildType = type
         selectedTowerId = null
         notify("${type.title}: click free ground to build. Right-click or Esc cancels.")
+    }
+
+    private fun activateOverdrive() {
+        val tower = selectedTower()
+        if (tower == null) notify("Select a tower for Overdrive", true)
+        else report(simulation.activateOverdrive(tower.id))
     }
 
     private fun undoLastBuild() {
@@ -747,12 +773,23 @@ class DefenseScreen(
         if (!checkpointError) notify("${mapTitle(pendingMap, pendingMode)} / ${pendingDifficulty.title}. Build towers, then start wave 1.")
     }
 
+    private fun toggleSfx() {
+        combatAudio.enabled = !combatAudio.enabled
+        try {
+            persistSfx(combatAudio.enabled)
+        } catch (failure: RuntimeException) {
+            Gdx.app.error("CombatAudio", "Could not save sound preference", failure)
+        }
+    }
+
     private fun togglePause() {
         paused = !paused
+        if (paused) combatAudio.stop()
         loop.reset()
     }
 
     override fun pause() {
+        combatAudio.stop()
         shiftKeys.clear()
         saveCheckpoint()
         if (!isFinished() && startupMission == null) paused = true
@@ -804,6 +841,8 @@ class DefenseScreen(
             }
             stat(label, "${simulation.wave} / ${simulation.totalWaves}", 678f, WHITE)
         }
+        button(if (combatAudio.enabled) "SFX on" else "SFX off", 758f, 660f, 66f, 40f,
+            scale = 0.70f, action = ::toggleSfx)
         button(if (doubleSpeed) "2x [F]" else "1x [F]", 835f, 660f, 90f, 40f) { doubleSpeed = !doubleSpeed }
         button("Pause [P]", 938f, 660f, 112f, 40f) { togglePause() }
         button("Restart [R]", 1063f, 660f, 113f, 40f) { restartConfirmation = true }
@@ -845,11 +884,26 @@ class DefenseScreen(
         val nextLabel = if (simulation.needsExpansion) "Choose a sector"
             else if (preparing) "Start wave ${simulation.wave + 1} [Space]" else "${simulation.enemies.size} on route  /  ${simulation.remainingToSpawn} incoming"
         val hasSwitch = simulation.inactivePath != null
-        val startWidth = if (hasSwitch) 188f else 310f
-        button(nextLabel, 565f, 20f, startWidth, 43f, preparing && !simulation.needsExpansion, CYAN, scale = if (hasSwitch) 0.77f else 0.90f) {
+        val showOverdrive = simulation.overdriveEnabled && simulation.state == GameState.RUNNING
+        val startWidth = when {
+            showOverdrive -> 150f
+            hasSwitch -> 188f
+            else -> 310f
+        }
+        button(nextLabel, 565f, 20f, startWidth, 43f, preparing && !simulation.needsExpansion, CYAN, scale = if (hasSwitch || showOverdrive) 0.77f else 0.90f) {
             startWave()
         }
-        if (simulation.mode == MissionMode.FRONTLINE) {
+        if (showOverdrive) {
+            val seconds = (simulation.overdriveTicksLeft + GameSimulation.UPS - 1) / GameSimulation.UPS
+            val label = when {
+                simulation.canActivateOverdrive && selectedTower() == null -> "Select tower [X]"
+                simulation.canActivateOverdrive -> "Overdrive [X]"
+                seconds > 0 -> "Overdrive / ${seconds}s"
+                else -> "Overdrive spent"
+            }
+            button(label, 725f, 20f, 150f, 43f, simulation.canActivateOverdrive && selectedTower() != null,
+                accent = GOLD, scale = 0.79f, action = ::activateOverdrive)
+        } else if (simulation.mode == MissionMode.FRONTLINE) {
             val lock = if (simulation.useUpperRoute) "Upper" else "Lower"
             text("Main: $lock", 761f, 48f, 0.76f, CYAN, 115f)
             if (simulation.hasRearGuard) {
@@ -1196,6 +1250,7 @@ class DefenseScreen(
 
     override fun dispose() {
         hide()
+        combatAudio.dispose()
         renderer.dispose()
         hud.dispose()
         fonts.dispose()
