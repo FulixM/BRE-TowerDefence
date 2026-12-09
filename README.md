@@ -20,7 +20,7 @@ Use **Mission** to choose a route and difficulty. The mission screen previews th
 
 ### Campaign maps
 
-The campaign offers eight maps with 20 waves each. The arrows above the difficulty row open the second page in Mission Setup. Each map below has a signature assault in waves 8, 12, 16 and 20 in both Classic and Remix.
+The campaign offers eight maps with 20 waves each. The arrows above the difficulty row open the second page in Mission Setup. Each map below has a signature assault in waves 8, 12, 16 and 20 in Classic and the original Remix rules.
 
 | Map | Route and pressure |
 | --- | --- |
@@ -33,7 +33,9 @@ The campaign offers eight maps with 20 waves each. The arrows above the difficul
 
 **Twin Locks** adds two tight turns in the middle of the route. The **Tremor** tower (`0`) slows groups around an impact and unlocks at field rank 2. Finished missions award profile XP for cleared waves, plus a victory bonus. The profile saves locally and carries over between missions.
 
-Choose **Remix** in mission setup to vary enemy order, spawn spacing and the position and size of the hills. Reroll for a new seed, or retry a mission to keep its seed and timings. **Copy code** shares the map, difficulty and seed. **Paste Remix code** loads those settings from the clipboard. The mission setup shows the local best for that code by waves cleared, then lives and kills. New Remix codes start with `BRE3`. The game also accepts older `BRE1` and `BRE2` codes under their original placement rules and stores their scores separately.
+Choose **Remix** in mission setup to vary enemy order, spawn spacing and the position and size of the hills. Reroll for a new seed, or retry a mission to keep its seed and timings. **Copy code** shares the map, difficulty and seed. **Paste Remix code** loads those settings from the clipboard. The mission setup shows the local best for that code by waves cleared, then lives and kills. Standard Remix codes start with `BRE3`. The game also accepts older `BRE1` and `BRE2` codes under their original placement rules and stores their scores separately.
+
+On **Glass Fork**, switch from Classic to **Faction Remix** for six waves against one seed-selected faction. The briefing identifies the enemy and its counters before you build. Mech Columns field shields and armor for Sunder and Rail to counter. Scrap Orcs use tight runner packs and armored leaders, which favor Frost and Cannon. Reroll to change the seed, or share a `BRE4-G-…` code to replay the same faction and formations. Existing Glass Fork Remix codes retain their original waves and records.
 
 On **Twin Locks**, **Glass Fork** and **Iron Basin**, press **V** between Classic or Remix waves to switch paths. Both routes remain reserved for enemies, and purple markers show the first recorded echo impact positions. At field rank 3, choose a **Tremor** module in mission setup. Wide covers a larger area with a weaker slow. Focused covers a smaller area with a stronger slow. The chosen module applies to the whole mission, including recorded echoes.
 

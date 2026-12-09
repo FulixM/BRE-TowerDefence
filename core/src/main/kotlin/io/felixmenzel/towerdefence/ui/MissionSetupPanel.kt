@@ -2,6 +2,7 @@ package io.felixmenzel.towerdefence.ui
 
 import com.badlogic.gdx.graphics.Color
 import io.felixmenzel.towerdefence.simulation.BattleMap
+import io.felixmenzel.towerdefence.simulation.EnemyFaction
 import io.felixmenzel.towerdefence.simulation.Difficulty
 import io.felixmenzel.towerdefence.simulation.Training
 import io.felixmenzel.towerdefence.simulation.RailModule
@@ -40,6 +41,7 @@ internal fun HudCanvas.drawMissionSetup(
     best: RemixScore?,
     feedback: String,
     feedbackError: Boolean,
+    faction: EnemyFaction?,
     selectMap: (BattleMap) -> Unit,
     selectMapPage: (Int) -> Unit,
     selectDifficulty: (Difficulty) -> Unit,
@@ -87,7 +89,7 @@ internal fun HudCanvas.drawMissionSetup(
         718f, 496f, 84f, 28f, accent = CYAN, scale = 0.76f, action = toggleEndless)
     val maps = when (mode) {
         MissionMode.FRONTLINE -> BattleMap.entries.filter { mode.supports(it, pendingSeed) }
-        MissionMode.CAMPAIGN, MissionMode.ENDLESS -> BattleMap.campaignMaps.drop(mapPage * MAPS_PER_PAGE).take(MAPS_PER_PAGE)
+        MissionMode.CAMPAIGN, MissionMode.FACTION_REMIX, MissionMode.ENDLESS -> BattleMap.campaignMaps.drop(mapPage * MAPS_PER_PAGE).take(MAPS_PER_PAGE)
         MissionMode.QUICK -> BattleMap.campaignMaps.take(MAPS_PER_PAGE)
         MissionMode.EXPANSION -> listOf(BattleMap.CORRIDOR)
         MissionMode.TRAINING -> listOf(pendingMap)
@@ -111,7 +113,7 @@ internal fun HudCanvas.drawMissionSetup(
             val stage = Operation.stage(map)
             text(if (stage == 2) "Stage 2 / choice" else "Stage $stage", x + 10f, 450f, 0.68f, MUTED)
         } else {
-            button(map.title, x, 440f, mapWidth, 42f, enabled = mode.supports(map, pendingSeed),
+            button(map.title, x, 440f, mapWidth, 42f, enabled = mode == MissionMode.FACTION_REMIX || mode.supports(map, pendingSeed),
                 accent = if (pendingMap == map) CYAN else BORDER) { selectMap(map) }
         }
         // Draw the preview from the mission route.
@@ -130,7 +132,7 @@ internal fun HudCanvas.drawMissionSetup(
         map.alternatePath?.let { previewRoute(it, MUTED) }
         previewRoute(if (mode == MissionMode.EXPANSION) Expansion.route(emptyList()) else map.path, routeColor)
     }
-    if (mode == MissionMode.CAMPAIGN || mode == MissionMode.ENDLESS) {
+    if (mode.hasRemixPicker || mode == MissionMode.ENDLESS) {
         drawMapPageControls(mapPage, 638f, 307f, selectMapPage)
         val briefing = when (pendingMap) {
             BattleMap.EMBER_RIDGE -> "Cover multiple bends from the ridges."
@@ -139,7 +141,12 @@ internal fun HudCanvas.drawMissionSetup(
             BattleMap.IRON_BASIN -> "Choose a shortcut or a long detour."
             else -> null
         }
-        if (pendingMap in maps && briefing != null) text(briefing, 304f, 320f, 0.75f, MUTED, 318f)
+        if (faction != null) {
+            text("${faction.title} / ${faction.defenses}", 304f, 330f, 0.72f, CYAN, 328f)
+            text(faction.counters, 304f, 311f, 0.68f, MUTED, 328f)
+        } else if (pendingMap in maps && briefing != null) {
+            text(briefing, 304f, 320f, 0.75f, MUTED, 318f)
+        }
     }
     if (mode == MissionMode.FRONTLINE && pendingMap == BattleMap.CONFLUENCE) {
         text("Medal / In wave 4, hit both approaches before they merge.",
@@ -162,11 +169,12 @@ internal fun HudCanvas.drawMissionSetup(
         mode == MissionMode.ENDLESS -> "Mode / Endless"
         mode == MissionMode.OPERATION -> "Mode / Operation"
         mode == MissionMode.EXPANSION -> "Mode / Expansion"
+        mode == MissionMode.FACTION_REMIX -> "Mode / Faction Remix"
         pendingSeed == null -> "Mode / Classic"
         else -> "Mode / Remix"
     }
     button(modeLabel, 182f, 210f, 178f, 24f,
-        enabled = mode == MissionMode.CAMPAIGN, accent = if (pendingSeed == null) BORDER else CYAN, scale = 0.75f, action = toggleRemix)
+        enabled = mode.hasRemixPicker, accent = if (pendingSeed == null) BORDER else CYAN, scale = 0.75f, action = toggleRemix)
     if (pendingSeed != null) {
         button("Reroll seed $pendingSeed", 370f, 210f, 182f, 24f, scale = 0.75f, action = reroll)
     } else if (mode == MissionMode.FRONTLINE) {
