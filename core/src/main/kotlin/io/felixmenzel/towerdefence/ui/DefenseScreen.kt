@@ -13,13 +13,19 @@ import io.felixmenzel.towerdefence.rendering.ScreenFonts
 import io.felixmenzel.towerdefence.rendering.WorldRenderer
 import io.felixmenzel.towerdefence.simulation.ActionResult
 import io.felixmenzel.towerdefence.simulation.BattleMap
+import io.felixmenzel.towerdefence.simulation.Expansion
+import io.felixmenzel.towerdefence.simulation.ExpansionTile
 import io.felixmenzel.towerdefence.simulation.FieldProfile
+import io.felixmenzel.towerdefence.simulation.Training
 import io.felixmenzel.towerdefence.simulation.FixedStepLoop
+import io.felixmenzel.towerdefence.simulation.FactionWaves
 import io.felixmenzel.towerdefence.simulation.GameSimulation
 import io.felixmenzel.towerdefence.simulation.GameState
 import io.felixmenzel.towerdefence.simulation.MissionSaves
 import io.felixmenzel.towerdefence.simulation.RailModule
 import io.felixmenzel.towerdefence.simulation.RemixChallenge
+import io.felixmenzel.towerdefence.simulation.Operation
+import io.felixmenzel.towerdefence.simulation.OperationRoute
 import io.felixmenzel.towerdefence.simulation.RemixRecords
 import io.felixmenzel.towerdefence.simulation.ResearchLoadout
 import io.felixmenzel.towerdefence.simulation.ResearchProgress
@@ -48,7 +54,10 @@ class DefenseScreen(
     private val records: RemixRecords = RemixRecords(),
     private val saves: MissionSaves = MissionSaves(),
     private val persistResearch: (ResearchProgress) -> Unit = {},
-    private val persistResult: ((Int, Pair<String, String>?, Boolean, ResearchProgress) -> Unit)? = null,
+    private val persistResult: ((Int, Pair<String, String>?, Boolean, ResearchProgress, Int?) -> Unit)? = null,
+    private val developerMode: Boolean = false,
+    private var confluenceMedal: Boolean = false,
+    private val persistConfluenceMedal: () -> Unit = {},
 ) : KtxScreen {
     private val camera = OrthographicCamera()
     private val viewport = FitViewport(WIDTH, HEIGHT, camera)
@@ -57,12 +66,19 @@ class DefenseScreen(
     private val hud = HudCanvas(fonts)
     private val worldProjection = Matrix4()
     private val pointer = Vector2()
-    private var simulation = GameSimulation(fieldRank = profile.rank, research = profile.research.loadout)
+    private var testAllTowers = false
+    private var developerMenu = false
+    private fun activeTraining(): Int? = if (developerMode && testAllTowers) Training.maps.size else profile.trainingCleared
+
+    private var simulation = Training.maps.getOrNull(profile.trainingCleared ?: -1)?.let {
+        GameSimulation(it, fieldRank = profile.rank, mode = MissionMode.TRAINING, trainingCleared = activeTraining())
+    } ?: GameSimulation(fieldRank = profile.rank, research = profile.research.loadout, trainingCleared = activeTraining())
     private var startupMission = readSavedMission()
     private var hasCheckpoint = startupMission != null
     private var checkpointDirty = false
     private var checkpointError = false
     private var resultXp: Int? = null
+    private var newlyTrained = emptyList<TowerType>()
     private var profileSaveFailed = false
     private var newRemixBest = false
     private var newRelayHunter = false
@@ -124,6 +140,15 @@ class DefenseScreen(
                 shiftKeys.add(keycode)
                 return true
             }
+            if (developerMode && keycode == Input.Keys.F12) {
+                developerMenu = !developerMenu
+                loop.reset()
+                return true
+            }
+            if (developerMenu) {
+                if (keycode == Input.Keys.ESCAPE) developerMenu = false
+                return true
+            }
             if (startupMission != null) {
                 if (keycode == Input.Keys.ENTER) continueMission()
                 return true
@@ -165,8 +190,26 @@ class DefenseScreen(
                 openWaveReport()
                 return true
             }
+            if (simulation.needsExpansion) {
+                when (keycode) {
+                    Input.Keys.NUM_1 -> chooseExpansion(ExpansionTile.STRAIGHT)
+                    Input.Keys.NUM_2 -> chooseExpansion(ExpansionTile.LOOP)
+                    Input.Keys.R -> restartConfirmation = true
+                }
+                return true
+            }
+            if (simulation.awaitingOperationAdvance) {
+                when {
+                    simulation.operationStage == 1 && keycode == Input.Keys.NUM_1 -> advanceOperation(OperationRoute.SALT)
+                    simulation.operationStage == 1 && keycode == Input.Keys.NUM_2 -> advanceOperation(OperationRoute.GLASS)
+                    simulation.operationStage == 2 && keycode == Input.Keys.ENTER -> advanceOperation()
+                    keycode == Input.Keys.R -> restartConfirmation = true
+                }
+                return true
+            }
             if (isFinished()) {
-                if (keycode == Input.Keys.R || keycode == Input.Keys.ENTER) restart()
+                if (keycode == Input.Keys.ENTER && hasNextTraining()) startNextTraining()
+                else if (keycode == Input.Keys.R || keycode == Input.Keys.ENTER) restart()
                 return true
             }
             val tower = towerShortcut(keycode)
@@ -245,7 +288,8 @@ class DefenseScreen(
         startupMission = null
         checkpointError = false
         loop.reset()
-        notify("Defence restored before wave ${simulation.wave + 1}.")
+        if (!simulation.awaitingOperationAdvance) notify("Defence restored before wave ${simulation.wave + 1}.")
+        if (simulation.confluenceMedalEarned && !confluenceMedal) saveCheckpoint(force = true)
     }
 
     private fun discardSave() {
@@ -254,7 +298,9 @@ class DefenseScreen(
     }
 
     private fun saveCheckpoint(force: Boolean = false) {
-        if ((!force && !checkpointDirty) || simulation.state != GameState.PREPARING) return
+        if (developerMode) return
+        if (!force && !checkpointDirty) return
+        if (simulation.state != GameState.PREPARING && !simulation.awaitingOperationAdvance) return
         checkpointDirty = false
         val checkpoint = simulation.checkpoint()
         if (checkpoint == null) {
@@ -265,6 +311,11 @@ class DefenseScreen(
             saves.save(checkpoint)
             hasCheckpoint = true
             if (simulation.isEndless) records.submit(simulation)
+            if (simulation.confluenceMedalEarned && !confluenceMedal) {
+                persistConfluenceMedal()
+                confluenceMedal = true
+                notify("Confluence medal earned. Review the manoeuvre in the wave report [L].")
+            }
             checkpointError = false
         } catch (failure: RuntimeException) {
             Gdx.app.error("Mission", "Unable to save the defence", failure)
@@ -318,11 +369,12 @@ class DefenseScreen(
             loop.advance(delta.toDouble())
             if (doubleSpeed) loop.advance(delta.toDouble())
         }
-        if (previousState == GameState.RUNNING && simulation.state == GameState.PREPARING) {
+        if (previousState == GameState.RUNNING &&
+            (simulation.state == GameState.PREPARING || simulation.awaitingOperationAdvance)) {
             checkpointDirty = true
         }
         saveCheckpoint()
-        if (isFinished() && resultXp == null) claimMissionResult()
+        if (isFinished() && !simulation.awaitingOperationAdvance && resultXp == null) claimMissionResult()
         viewport.apply()
         fonts.updateDensity(viewport.screenWidth.toFloat() / WIDTH *
             Gdx.graphics.backBufferWidth.toFloat() / Gdx.graphics.width)
@@ -344,24 +396,33 @@ class DefenseScreen(
     }
 
     private fun claimMissionResult() {
+        if (developerMode) {
+            resultXp = 0
+            return
+        }
         try {
             val persist = persistResult
             val relayHunter = profile.relayHunterAfterMission(simulation)
             val research = profile.research.afterMission(simulation)
+            val training = profile.trainingAfterMission(simulation)
+            val previousTraining = profile.trainingCleared
+            val creditedWave = simulation.wave + (simulation.operationStage - 1).coerceAtLeast(0) * Operation.WAVES
             if (persist == null) {
                 check(clearCheckpoint())
-                resultXp = profile.award(simulation.state, simulation.wave)
+                resultXp = profile.award(simulation.state, creditedWave)
                 newRemixBest = records.submit(simulation)
             } else {
-                val total = profile.totalAfterMission(simulation.state, simulation.wave)
+                val total = profile.totalAfterMission(simulation.state, creditedWave)
                 val best = records.improvedRecord(simulation)
-                persist(total, best, relayHunter, research)
+                persist(total, best, relayHunter, research, training)
                 hasCheckpoint = false
                 resultXp = profile.applyTotal(total)
                 newRemixBest = best != null
             }
             newRelayHunter = profile.applyRelayHunterUnlock(relayHunter)
             gainedResearch = profile.applyResearch(research)
+            if (training != previousTraining && previousTraining != null) newlyTrained = Training.rewards[previousTraining]
+            profile.applyTraining(training)
         } catch (failure: RuntimeException) {
             Gdx.app.error("Profile", "Unable to save the mission result", failure)
             profileSaveFailed = true
@@ -399,7 +460,7 @@ class DefenseScreen(
 
     private fun choose(type: TowerType) {
         if (!simulation.isUnlocked(type)) {
-            notify("${type.title} unlocks at field rank ${type.requiredRank}.", true)
+            notify("${type.title} unlocks after ${simulation.unlockRequirement(type)}.", true)
             return
         }
         movePending = false
@@ -432,11 +493,20 @@ class DefenseScreen(
         val research = if (ResearchLoadout.appliesTo(simulation.mode, simulation.seed)) profile.research.loadout
             else ResearchLoadout.EMPTY
         val elevated = simulation.elevatedTerrain || simulation.mode == MissionMode.CAMPAIGN && simulation.seed == null
-        if (simulation.fieldRank != profile.rank || simulation.research != research || simulation.elevatedTerrain != elevated) {
+        if (simulation.mode == MissionMode.OPERATION) {
+            simulation = GameSimulation(Operation.opening, simulation.difficulty, fieldRank = profile.rank,
+                tremorModule = simulation.tremorModule, mode = MissionMode.OPERATION, railModule = simulation.railModule, trainingCleared = activeTraining())
+            resetMissionInterface()
+            saveCheckpoint(force = true)
+            notify("Operation restarted at Ember Ridge.")
+            return
+        }
+        if (simulation.fieldRank != profile.rank || simulation.research != research || simulation.elevatedTerrain != elevated ||
+            simulation.trainingCleared != activeTraining()) {
             simulation = GameSimulation(
                 simulation.battleMap, simulation.difficulty, simulation.seed, profile.rank, simulation.tremorModule,
                 simulation.mode, simulation.railModule, research,
-                elevated, simulation.gridPlacement,
+                elevated, simulation.gridPlacement, trainingCleared = activeTraining(),
             )
         } else simulation.restart()
         resetMissionInterface()
@@ -450,6 +520,8 @@ class DefenseScreen(
         checkpointDirty = false
         checkpointError = false
         resultXp = null
+        newlyTrained = emptyList()
+        developerMenu = false
         profileSaveFailed = false
         newRemixBest = false
         newRelayHunter = false
@@ -467,13 +539,18 @@ class DefenseScreen(
     }
 
     private fun openMissionSetup() {
-        pendingMap = simulation.battleMap
+        pendingMap = if (simulation.operationStage > 0) Operation.opening else simulation.battleMap
         pendingMapPage = campaignMapPage(pendingMap)
         pendingDifficulty = simulation.difficulty
         pendingSeed = simulation.seed
         pendingElevatedTerrain = simulation.elevatedTerrain
         pendingGridPlacement = simulation.gridPlacement
         pendingMode = simulation.mode
+        if (pendingMode == MissionMode.TRAINING) {
+            val next = Training.maps.getOrNull(profile.trainingCleared ?: -1)
+            if (next == null) pendingMode = MissionMode.CAMPAIGN else pendingMap = next
+            pendingMapPage = campaignMapPage(pendingMap)
+        }
         pendingModule = simulation.tremorModule
         pendingRailModule = if (profile.relayHunterUnlocked) simulation.railModule else RailModule.STANDARD
         setupFeedback = ""
@@ -483,6 +560,9 @@ class DefenseScreen(
         restartConfirmation = false
         loop.reset()
     }
+
+    private fun mapTitle(map: BattleMap, mode: MissionMode): String =
+        if (mode == MissionMode.EXPANSION) Expansion.TITLE else map.title
 
     private fun campaignMapPage(map: BattleMap): Int =
         BattleMap.campaignMaps.indexOf(map).coerceAtLeast(0) / MAPS_PER_PAGE
@@ -494,7 +574,7 @@ class DefenseScreen(
     }
 
     private fun requestLaunch() {
-        if (!isFinished() && (simulation.wave > 0 || simulation.towers.isNotEmpty())) {
+        if (simulation.awaitingOperationAdvance || !isFinished() && (simulation.wave > 0 || simulation.towers.isNotEmpty() || simulation.operationStage > 1)) {
             missionLaunchConfirmation = true
         } else launchMission()
     }
@@ -504,7 +584,30 @@ class DefenseScreen(
         return if (next == pendingSeed) 100000 + (next - 99999) % 900000 else next
     }
 
-    private fun pendingChallenge() = pendingSeed?.let { RemixChallenge(pendingMap, pendingDifficulty, it, pendingElevatedTerrain, pendingGridPlacement) }
+    private fun pendingChallenge() = pendingSeed?.let {
+        RemixChallenge(pendingMap, pendingDifficulty, it, pendingElevatedTerrain, pendingGridPlacement,
+            pendingMode == MissionMode.FACTION_REMIX)
+    }
+
+    private fun selectMissionMap(map: BattleMap) {
+        if (pendingMode.hasRemixPicker && pendingSeed != null && pendingMap != map) {
+            pendingMode = if (map == FactionWaves.map) MissionMode.FACTION_REMIX else MissionMode.CAMPAIGN
+            if (pendingMode == MissionMode.FACTION_REMIX) {
+                pendingElevatedTerrain = true
+                pendingGridPlacement = true
+            }
+        }
+        if (pendingMode.supports(map, pendingSeed)) pendingMap = map
+    }
+
+    private fun toggleRemix() {
+        if (!pendingMode.hasRemixPicker) return
+        val wasSeeded = pendingSeed != null
+        pendingSeed = if (wasSeeded) null else newSeed()
+        pendingMode = if (!wasSeeded && pendingMap == FactionWaves.map) MissionMode.FACTION_REMIX else MissionMode.CAMPAIGN
+        pendingElevatedTerrain = true
+        pendingGridPlacement = true
+    }
 
     private fun copyChallenge() {
         val challenge = pendingChallenge() ?: return
@@ -520,7 +623,7 @@ class DefenseScreen(
             setupError = true
             return
         }
-        pendingMode = MissionMode.CAMPAIGN
+        pendingMode = if (challenge.factionRules) MissionMode.FACTION_REMIX else MissionMode.CAMPAIGN
         pendingMap = challenge.map
         pendingMapPage = campaignMapPage(pendingMap)
         pendingDifficulty = challenge.difficulty
@@ -564,6 +667,56 @@ class DefenseScreen(
         pendingMapPage = campaignMapPage(pendingMap)
     }
 
+    private fun toggleTraining() {
+        if (pendingMode == MissionMode.TRAINING) {
+            pendingMode = MissionMode.CAMPAIGN
+            return
+        }
+        pendingMap = Training.maps.getOrNull(profile.trainingCleared ?: -1) ?: return
+        pendingMode = MissionMode.TRAINING
+        pendingSeed = null
+        pendingMapPage = campaignMapPage(pendingMap)
+    }
+
+    private fun hasNextTraining(): Boolean =
+        newlyTrained.isNotEmpty() && profile.trainingCleared != Training.maps.size
+
+    private fun startNextTraining() {
+        val next = Training.maps.getOrNull(profile.trainingCleared ?: -1) ?: return
+        pendingMap = next
+        pendingMode = MissionMode.TRAINING
+        pendingSeed = null
+        pendingDifficulty = simulation.difficulty
+        launchMission()
+    }
+
+    private fun toggleExpansion() {
+        pendingMode = if (pendingMode == MissionMode.EXPANSION) MissionMode.CAMPAIGN else MissionMode.EXPANSION
+        pendingMap = BattleMap.CORRIDOR
+        pendingMapPage = 0
+        pendingSeed = null
+    }
+
+    private fun chooseExpansion(tile: ExpansionTile) {
+        val result = simulation.expand(tile)
+        report(result)
+        if (result.success) saveCheckpoint(force = true)
+    }
+
+    private fun toggleOperation() {
+        pendingMode = if (pendingMode == MissionMode.OPERATION) MissionMode.CAMPAIGN else MissionMode.OPERATION
+        pendingMap = Operation.opening
+        pendingSeed = null
+        pendingMapPage = campaignMapPage(pendingMap)
+    }
+
+    private fun advanceOperation(route: OperationRoute? = null) {
+        simulation = simulation.advanceOperation(route) ?: return
+        resetMissionInterface()
+        saveCheckpoint(force = true)
+        if (!checkpointError) notify("Stage ${simulation.operationStage} / ${simulation.battleMap.title}. Build your defence.")
+    }
+
     private fun updateResearch(updated: ResearchProgress, message: String) {
         workshopMessage = try {
             persistResearch(updated)
@@ -588,9 +741,10 @@ class DefenseScreen(
             elevatedTerrain = pendingMode.supportsElevation && if (pendingSeed == null) {
                 pendingMap != BattleMap.CONFLUENCE
             } else pendingElevatedTerrain,
-            gridPlacement = pendingSeed == null || pendingGridPlacement)
+            gridPlacement = pendingSeed == null || pendingGridPlacement, trainingCleared = activeTraining())
         resetMissionInterface()
-        notify("${pendingMap.title} / ${pendingDifficulty.title}. Build towers, then start wave 1.")
+        if (simulation.operationStage > 0 || simulation.mode == MissionMode.EXPANSION) saveCheckpoint(force = true)
+        if (!checkpointError) notify("${mapTitle(pendingMap, pendingMode)} / ${pendingDifficulty.title}. Build towers, then start wave 1.")
     }
 
     private fun togglePause() {
@@ -619,8 +773,8 @@ class DefenseScreen(
     }
 
     private fun isFinished() = simulation.state == GameState.WON || simulation.state == GameState.LOST
-    private fun isModal() = startupMission != null || paused || restartConfirmation || missionSetup ||
-        enemyGuide || reportOpen || isFinished()
+    private fun isModal() = developerMenu || startupMission != null || paused || restartConfirmation || missionSetup ||
+        enemyGuide || reportOpen || isFinished() || simulation.needsExpansion
 
     private fun drawInterface(cursor: Vector2?, previewUpgrade: Boolean) = with(hud) {
         beginFrame(camera.combined, cursor)
@@ -630,14 +784,26 @@ class DefenseScreen(
         rect(0f, 638f, WIDTH, 2f, BORDER)
         rect(900f, 80f, 2f, 560f, BORDER)
         text("BRE / TOWER DEFENCE", 24f, 703f, 1.2f, WHITE)
-        val missionTitle = if (simulation.mode == MissionMode.QUICK) "QUICK / CORRIDOR"
-            else simulation.battleMap.title.uppercase()
+        if (developerMode) text("TEST RUN [F12]", 383f, 651f, 0.72f, ORANGE)
+        val missionTitle = when (simulation.mode) {
+            MissionMode.QUICK -> "QUICK / CORRIDOR"
+            MissionMode.EXPANSION -> Expansion.TITLE.uppercase()
+            else -> simulation.battleMap.title.uppercase()
+        }
         text("$missionTitle / ${simulation.difficulty.title.uppercase()}", 25f, 667f, 0.75f, MUTED)
         button("Mission [M]", 250f, 650f, 117f, 30f, scale = 0.8f) { openMissionSetup() }
         stat("GOLD", simulation.gold.toString(), 386f, GOLD)
         stat("BASE", "${simulation.lives} / ${simulation.difficulty.startingLives}", 523f, if (simulation.lives <= 5) RED else CYAN)
         if (simulation.isEndless) stat("ENDLESS WAVE", simulation.wave.toString(), 678f, WHITE)
-        else stat("WAVE", "${simulation.wave} / ${simulation.totalWaves}", 678f, WHITE)
+        else {
+            val label = when {
+                simulation.operationStage > 0 -> "STAGE ${simulation.operationStage}/3 / WAVE"
+                simulation.mode == MissionMode.EXPANSION -> "EXPANSION WAVE"
+                simulation.mode == MissionMode.TRAINING -> "TRAINING ${Training.maps.indexOf(simulation.battleMap) + 1}/5"
+                else -> "WAVE"
+            }
+            stat(label, "${simulation.wave} / ${simulation.totalWaves}", 678f, WHITE)
+        }
         button(if (doubleSpeed) "2x [F]" else "1x [F]", 835f, 660f, 90f, 40f) { doubleSpeed = !doubleSpeed }
         button("Pause [P]", 938f, 660f, 112f, 40f) { togglePause() }
         button("Restart [R]", 1063f, 660f, 113f, 40f) { restartConfirmation = true }
@@ -676,10 +842,11 @@ class DefenseScreen(
         }
         echoStatus?.let { text(it, 335f, 58f, 0.82f, ECHO) }
         text(wavePreview(), 24f, 35f, 0.87f, WHITE, 500f)
-        val nextLabel = if (preparing) "Start wave ${simulation.wave + 1} [Space]" else "${simulation.enemies.size} on route  /  ${simulation.remainingToSpawn} incoming"
+        val nextLabel = if (simulation.needsExpansion) "Choose a sector"
+            else if (preparing) "Start wave ${simulation.wave + 1} [Space]" else "${simulation.enemies.size} on route  /  ${simulation.remainingToSpawn} incoming"
         val hasSwitch = simulation.inactivePath != null
         val startWidth = if (hasSwitch) 188f else 310f
-        button(nextLabel, 565f, 20f, startWidth, 43f, preparing, CYAN, scale = if (hasSwitch) 0.77f else 0.90f) {
+        button(nextLabel, 565f, 20f, startWidth, 43f, preparing && !simulation.needsExpansion, CYAN, scale = if (hasSwitch) 0.77f else 0.90f) {
             startWave()
         }
         if (simulation.mode == MissionMode.FRONTLINE) {
@@ -689,28 +856,28 @@ class DefenseScreen(
                 val oldLock = if (simulation.useUpperRoute) "Lower" else "Upper"
                 text("Rear guard: $oldLock", 761f, 28f, 0.70f, ORANGE, 125f)
             }
-            if (preparing) {
-                val echoTime = simulation.echoPreviewTicks
-                if (echoTime != null) {
-                    val seconds = "%.1f".format(java.util.Locale.ROOT, echoTime.toDouble() / GameSimulation.UPS)
-                    button("First shot +${seconds}s / ${if (simulation.echoDelayed) "+3s" else "original"}",
-                        520f, 122f, 173f, 27f, enabled = simulation.canChooseEchoDelay, accent = ECHO, scale = 0.72f) {
-                        report(simulation.toggleEchoDelay())
-                    }
-                }
-                if (simulation.canMoveTower) {
-                    button(if (movePending) "Cancel move" else "Move tower (1)", 707f, 122f, 168f, 27f,
-                        enabled = selectedTower() != null, accent = CYAN, scale = 0.80f) {
-                        movePending = !movePending
-                        if (movePending) notify("Choose a free square for the selected tower.")
-                    }
-                }
-            }
         } else if (hasSwitch) {
             val direction = if (simulation.useUpperRoute) "Upper" else "Lower"
             val routeName = if (simulation.battleMap == BattleMap.TWIN_LOCKS) "lock" else "route"
             button("$direction $routeName [V]", 761f, 20f, 114f, 43f, preparing, CYAN, scale = 0.78f) {
                 report(simulation.switchRoute())
+            }
+        }
+        if (preparing && (simulation.mode == MissionMode.FRONTLINE || simulation.operationReserveAvailable)) {
+            val echoTime = simulation.echoPreviewTicks
+            if (echoTime != null && (simulation.mode == MissionMode.FRONTLINE || simulation.operationRoute == OperationRoute.GLASS)) {
+                val seconds = "%.1f".format(java.util.Locale.ROOT, echoTime.toDouble() / GameSimulation.UPS)
+                button("First shot +${seconds}s / ${if (simulation.echoDelayed) "+3s" else "original"}",
+                    520f, 122f, 173f, 27f, enabled = simulation.canChooseEchoDelay, accent = ECHO, scale = 0.72f) {
+                    report(simulation.toggleEchoDelay())
+                }
+            }
+            if (simulation.canMoveTower) {
+                button(if (movePending) "Cancel move" else "Move tower (1)", 707f, 122f, 168f, 27f,
+                    enabled = selectedTower() != null, accent = CYAN, scale = 0.80f) {
+                    movePending = !movePending
+                    if (movePending) notify("Choose a free square for the selected tower.")
+                }
             }
         }
         text("1-9 / 0 Build   U Upgrade   T Target", 922f, 59f, 0.78f, MUTED)
@@ -748,6 +915,11 @@ class DefenseScreen(
             }
             simulation.hasCommanders(briefedWave) -> "Green links mark protected escorts. Take out their commander to remove the protection."
             simulation.isEndless && preparing -> "Enemies gain health, speed and numbers. Commanders arrive every fifth wave."
+            preparing && simulation.operationReserveAvailable -> when (simulation.operationRoute) {
+                OperationRoute.SALT -> "Reserve available: select a tower to relocate once after clearing a wave."
+                OperationRoute.GLASS -> "Reserve available: record a tower [E], then delay its next echo by three seconds."
+                null -> message
+            }
             simulation.wave == 0 -> message
             else -> "Open the enemy guide [G] to check enemy abilities and counters."
         }
@@ -777,6 +949,16 @@ class DefenseScreen(
     }
 
     private fun HudCanvas.drawModal() {
+        if (developerMenu) {
+            rect(140f, 205f, 720f, 315f, OVERLAY)
+            text("DEVELOPER MENU", 182f, 473f, 1.65f, WHITE)
+            text("Test session / isolated from your regular profile", 182f, 421f, 0.92f, MUTED)
+            button(if (testAllTowers) "All towers: ON" else "All towers: OFF", 182f, 344f, 300f, 47f,
+                selected = testAllTowers, accent = ORANGE) { testAllTowers = !testAllTowers }
+            button("Restart with selected roster", 182f, 267f, 300f, 52f, accent = ORANGE) { restart() }
+            button("Close [Esc / F12]", 502f, 267f, 300f, 52f) { developerMenu = false }
+            return
+        }
         if (workshopOpen) {
             drawWorkshop(profile.research, workshopMessage, workshopMapPage,
                 selectMapPage = { workshopMapPage = it },
@@ -808,18 +990,13 @@ class DefenseScreen(
                     else -> pendingChallenge()?.let(records::best)
                 },
                 setupFeedback, setupError,
-                selectMap = { if (pendingMode.supports(it, pendingSeed)) pendingMap = it },
+                faction = pendingChallenge()?.faction,
+                selectMap = ::selectMissionMap,
                 selectMapPage = { pendingMapPage = it },
                 selectDifficulty = { pendingDifficulty = it },
-                toggleRemix = {
-                    if (pendingMode == MissionMode.CAMPAIGN) {
-                        pendingSeed = if (pendingSeed == null) newSeed() else null
-                        pendingElevatedTerrain = true
-                        pendingGridPlacement = true
-                    }
-                },
+                toggleRemix = ::toggleRemix,
                 reroll = {
-                    if (pendingMode == MissionMode.CAMPAIGN) {
+                    if (pendingMode.hasRemixPicker) {
                         pendingSeed = newSeed()
                         pendingElevatedTerrain = true
                         pendingGridPlacement = true
@@ -828,6 +1005,11 @@ class DefenseScreen(
                 toggleQuick = ::toggleQuickMission,
                 toggleFrontline = ::toggleFrontline,
                 toggleEndless = ::toggleEndless,
+                toggleOperation = ::toggleOperation,
+                toggleExpansion = ::toggleExpansion,
+                confluenceMedal = confluenceMedal,
+                nextTraining = profile.trainingCleared?.takeIf { it < Training.maps.size },
+                toggleTraining = ::toggleTraining,
                 cycleModule = ::cycleModule,
                 toggleRailModule = {
                     if (profile.relayHunterUnlocked) pendingRailModule = when (pendingRailModule) {
@@ -847,6 +1029,14 @@ class DefenseScreen(
             )
             return
         }
+        if (simulation.needsExpansion && !missionLaunchConfirmation && !restartConfirmation) {
+            drawExpansionChoice()
+            return
+        }
+        if (simulation.awaitingOperationAdvance && !missionLaunchConfirmation && !restartConfirmation) {
+            drawOperationAdvance()
+            return
+        }
         // Opaque backing keeps the text readable on any battlefield state.
         rect(140f, 205f, 720f, 315f, OVERLAY)
         rect(140f, 516f, 720f, 4f, if (simulation.state == GameState.LOST) RED else CYAN)
@@ -855,15 +1045,16 @@ class DefenseScreen(
         when {
             missionLaunchConfirmation -> {
                 title = "REPLACE CURRENT DEFENCE?"
-                subtitle = "Your current towers and progress will be cleared. Launch ${pendingMap.title} / ${pendingDifficulty.title}?"
+                subtitle = "Your current towers and progress will be cleared. Launch ${mapTitle(pendingMap, pendingMode)} / ${pendingDifficulty.title}?"
             }
             restartConfirmation -> {
                 title = "RESTART DEFENCE?"
                 subtitle = "Your current defence will be cleared. Start a fresh mission?"
             }
             simulation.state == GameState.WON -> {
-                title = "LINE SECURED"
-                subtitle = "All ${simulation.totalWaves} waves defeated. Your base survived with ${simulation.lives} lives."
+                title = if (simulation.operationStage > 0) "OPERATION COMPLETE" else "LINE SECURED"
+                subtitle = if (simulation.operationStage > 0) "All three stages secured. Your final base survived with ${simulation.lives} lives."
+                    else "All ${simulation.totalWaves} waves defeated. Your base survived with ${simulation.lives} lives."
             }
             simulation.state == GameState.LOST -> {
                 title = "BASE OVERRUN"
@@ -885,9 +1076,15 @@ class DefenseScreen(
             button("Restart [Enter / R]", 182f, 267f, 300f, 52f, accent = ORANGE) { restart() }
             button("Keep playing [Esc]", 502f, 267f, 300f, 52f) { restartConfirmation = false }
         } else if (isFinished()) {
-            text("${simulation.battleMap.title} / ${simulation.difficulty.title}   |   ${simulation.kills} defeated / ${simulation.leakedEnemies} escaped", 182f, 364f, 0.95f, CYAN, 636f)
-            val xpLabel = if (profileSaveFailed) "Could not save XP" else "+${resultXp ?: 0} XP  /  Field rank ${profile.rank}"
-            val unlocked = TowerType.entries.filter { it.requiredRank in (simulation.fieldRank + 1)..profile.rank }
+            text("${mapTitle(simulation.battleMap, simulation.mode)} / ${simulation.difficulty.title}   |   ${simulation.kills} defeated / ${simulation.leakedEnemies} escaped", 182f, 364f, 0.95f, CYAN, 636f)
+            val xpLabel = when {
+                developerMode -> "Test session"
+                profileSaveFailed -> "Could not save XP"
+                else -> "+${resultXp ?: 0} XP  /  Field rank ${profile.rank}"
+            }
+            val unlocked = if (simulation.trainingCleared == null) {
+                TowerType.entries.filter { it.requiredRank in (simulation.fieldRank + 1)..profile.rank }
+            } else newlyTrained
             val unlocks = unlocked.map { it.title }.toMutableList()
             if (simulation.fieldRank < TremorModule.REQUIRED_RANK && profile.rank >= TremorModule.REQUIRED_RANK) {
                 unlocks.add("Tremor modules")
@@ -904,7 +1101,11 @@ class DefenseScreen(
                 val mode = if (simulation.mode == MissionMode.CAMPAIGN) "Remix" else simulation.mode.title
                 text("New local best / $mode", 182f, 252f, 0.87f, CYAN)
             }
-            button("Retry mission [Enter / R]", 182f, 267f, 300f, 52f, accent = CYAN) { restart() }
+            if (hasNextTraining()) {
+                button("Next training mission [Enter]", 182f, 267f, 300f, 52f, accent = CYAN) { startNextTraining() }
+            } else {
+                button(if (simulation.operationStage > 0) "Retry operation [Enter / R]" else "Retry mission [Enter / R]", 182f, 267f, 300f, 52f, accent = CYAN) { restart() }
+            }
             button("Choose mission [M]", 502f, 267f, 300f, 52f) { openMissionSetup() }
             waveReportButton()
         } else {
@@ -913,6 +1114,54 @@ class DefenseScreen(
             button("Restart mission", 502f, 267f, 300f, 52f) { restartConfirmation = true }
             waveReportButton()
         }
+    }
+
+    private fun HudCanvas.drawExpansionChoice() {
+        rect(140f, 205f, 720f, 315f, OVERLAY)
+        rect(140f, 516f, 720f, 4f, CYAN)
+        text("EXPAND THE FRONTIER", 182f, 474f, 1.65f, WHITE)
+        text("Choose a new sector before wave ${simulation.wave + 1}. Existing towers stay in place.",
+            182f, 429f, 0.87f, MUTED, 636f)
+        for ((index, tile) in ExpansionTile.entries.withIndex()) {
+            val x = 182f + index * 320f
+            val color = if (tile == ExpansionTile.STRAIGHT) GOLD else CYAN
+            rect(x, 310f, 300f, 88f, BACKGROUND)
+            val extension = Expansion.extension(simulation.expansionTiles.size, tile)
+            val left = simulation.frontierX - Expansion.STRIP_WIDTH
+            for ((from, to) in extension.zipWithNext()) {
+                line(x + 16f + (from.x - left).toFloat() / Expansion.STRIP_WIDTH * 268f,
+                    355f + (from.y - 280.0).toFloat() * 0.25f,
+                    x + 16f + (to.x - left).toFloat() / Expansion.STRIP_WIDTH * 268f,
+                    355f + (to.y - 280.0).toFloat() * 0.25f, 4f, color)
+            }
+            val benefit = if (tile == ExpansionTile.STRAIGHT) "+${tile.bonusGold} gold / short approach"
+                else "Longer route / more time to fire"
+            text(benefit, x + 12f, 301f, 0.79f, color)
+            button("${tile.title} [${index + 1}]", x, 229f, 300f, 49f, accent = color) { chooseExpansion(tile) }
+        }
+    }
+
+    private fun HudCanvas.drawOperationAdvance() {
+        rect(140f, 205f, 720f, 315f, OVERLAY)
+        rect(140f, 516f, 720f, 4f, CYAN)
+        text("STAGE ${simulation.operationStage} OF 3 SECURED", 182f, 473f, 1.67f, WHITE)
+        if (simulation.operationStage == 1) {
+            text("Choose the next battlefield and its tactical reserve.", 182f, 421f, 0.96f, MUTED)
+            text("Short crossing / fast squads", 182f, 383f, 0.85f, WHITE)
+            text("Move one tower between waves.", 182f, 356f, 0.79f, CYAN)
+            text("Two branches / shield squads", 502f, 383f, 0.85f, WHITE)
+            text("Delay one recorded echo by 3s.", 502f, 356f, 0.79f, ECHO)
+            button("Salt Causeway [1]", 182f, 283f, 300f, 52f, accent = CYAN) { advanceOperation(OperationRoute.SALT) }
+            button("Glass Fork [2]", 502f, 283f, 300f, 52f, accent = ECHO) { advanceOperation(OperationRoute.GLASS) }
+            text("An unused reserve carries into Iron Basin.", 182f, 260f, 0.8f, MUTED)
+        } else {
+            val reserve = checkNotNull(simulation.operationRoute).reserveTitle
+            val status = if (simulation.operationReserveAvailable) "$reserve carries into the finale." else "$reserve was used on this stage."
+            text("Iron Basin / armored convoys and a final Commander", 182f, 421f, 0.96f, MUTED)
+            text(status, 182f, 374f, 0.91f, CYAN)
+            button("Continue to Iron Basin [Enter]", 182f, 283f, 300f, 52f, accent = CYAN) { advanceOperation() }
+        }
+        waveReportButton()
     }
 
     private fun HudCanvas.waveReportButton() {
@@ -924,11 +1173,17 @@ class DefenseScreen(
         rect(140f, 516f, 720f, 4f, CYAN)
         text("CONTINUE DEFENCE?", 182f, 473f, 1.85f, WHITE)
         val mode = if (saved.mode == MissionMode.QUICK) " / Quick"
+        else if (saved.mode == MissionMode.OPERATION) " / Operation stage ${saved.operationStage}/3"
+        else if (saved.mode == MissionMode.TRAINING) " / Training"
+        else if (saved.mode == MissionMode.EXPANSION) " / Expansion"
         else if (saved.mode == MissionMode.ENDLESS) " / Endless"
         else if (saved.mode == MissionMode.FRONTLINE) " / Shifting Front"
-        else saved.challenge?.let { " / Remix ${it.seed}" }.orEmpty()
-        text("${saved.battleMap.title} / ${saved.difficulty.title}$mode", 182f, 421f, 1f, MUTED, 636f)
-        text("Before wave ${saved.wave + 1} / ${saved.lives} lives / ${saved.gold}g", 182f, 384f, 0.95f, CYAN)
+        else saved.challenge?.let { " / ${it.faction?.title ?: "Remix"} ${it.seed}" }.orEmpty()
+        text("${mapTitle(saved.battleMap, saved.mode)} / ${saved.difficulty.title}$mode", 182f, 421f, 1f, MUTED, 636f)
+        val progress = if (saved.awaitingOperationAdvance) "Stage secured / choose the next battlefield"
+            else if (saved.needsExpansion) "Sector choice pending / wave ${saved.wave + 1}"
+            else "Before wave ${saved.wave + 1} / ${saved.lives} lives / ${saved.gold}g"
+        text(progress, 182f, 384f, 0.95f, CYAN)
         button("Continue [Enter]", 182f, 267f, 300f, 52f, accent = CYAN) { continueMission() }
         button("Discard save", 502f, 267f, 300f, 52f, accent = ORANGE) { discardSave() }
         if (checkpointError) text("Could not clear the saved defence.", 182f, 240f, 0.87f, RED)

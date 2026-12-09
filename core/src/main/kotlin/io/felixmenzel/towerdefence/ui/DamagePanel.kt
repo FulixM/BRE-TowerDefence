@@ -12,7 +12,7 @@ import io.felixmenzel.towerdefence.ui.HudPalette.OVERLAY
 import io.felixmenzel.towerdefence.ui.HudPalette.WHITE
 import kotlin.math.roundToLong
 
-private val damagePanelBounds = Rectangle(610f, 390f, 278f, 244f)
+private val damagePanelBounds = Rectangle(610f, 374f, 278f, 260f)
 
 internal fun insideDamagePanel(point: Vector2): Boolean = damagePanelBounds.contains(point)
 
@@ -30,12 +30,18 @@ internal fun HudCanvas.drawDamagePanel(simulation: GameSimulation, wholeRun: Boo
         else -> "WAVE ${simulation.wave}"
     }
     text(scope, 624f, 585f, 0.75f, MUTED)
-    text("HP + SHIELD", 793f, 585f, 0.75f, MUTED)
+    text("HP", 754f, 585f, 0.75f, MUTED)
+    text("SHIELD", 817f, 585f, 0.75f, CYAN)
     val damage = simulation.damageByTowerType(wholeRun).entries.sortedByDescending { it.value }
     if (damage.isEmpty()) text("No damage recorded.", 624f, 557f, 0.82f, WHITE)
+    var legacyDamage = 0.0
     damage.forEachIndexed { index, (type, amount) ->
         val y = 557f - index * 17f
         text(type.title, 624f, y, 0.83f, towerColor(type))
-        text(amount.roundToLong().toString(), 793f, y, 0.83f, WHITE)
+        val (health, shield) = simulation.damageParts(type, wholeRun)
+        legacyDamage += (amount - health - shield).coerceAtLeast(0.0)
+        text(health.roundToLong().toString(), 754f, y, 0.80f, WHITE)
+        text(shield.roundToLong().toString(), 817f, y, 0.80f, CYAN)
     }
+    if (legacyDamage >= 0.5) text("Older save / ${legacyDamage.roundToLong()} unsplit damage", 624f, 386f, 0.65f, MUTED)
 }

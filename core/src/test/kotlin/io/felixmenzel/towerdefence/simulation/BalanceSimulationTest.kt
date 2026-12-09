@@ -1,6 +1,7 @@
 package io.felixmenzel.towerdefence.simulation
 
 import kotlin.test.Test
+import kotlin.test.assertNotNull
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
@@ -69,7 +70,7 @@ class BalanceSimulationTest {
                     fortifyUsing(it, plan + reinforcements)
                 }
 
-                val mission = "$battleMap / $difficulty"
+                val mission = "$battleMap / $difficulty / wave ${game.wave}, leaks ${game.leakedEnemies}"
                 assertEquals(GameState.WON, game.state, mission)
                 assertEquals(game.totalWaves, game.wave, mission)
                 assertTrue(game.lives > 0, mission)
@@ -217,6 +218,57 @@ class BalanceSimulationTest {
         }
     }
 
+    @Test
+    fun `both operation routes can win using earned gold`() {
+        for ((route, routePlan) in listOf(OperationRoute.SALT to saltCausewayPlan, OperationRoute.GLASS to glassForkPlan)) {
+            val opening = GameSimulation(BattleMap.EMBER_RIDGE, mode = MissionMode.OPERATION)
+            playCampaign(opening) { fortifyUsing(it, emberRidgePlan) }
+            val branch = assertNotNull(opening.advanceOperation(route))
+            playCampaign(branch) { fortifyUsing(it, routePlan) }
+            val finale = assertNotNull(branch.advanceOperation())
+            playCampaign(finale) { fortifyUsing(it, ironBasinPlan) }
+            assertEquals(GameState.WON, finale.state, route.name)
+        }
+    }
+
+    @Test
+    fun `both expansion strategies can win with earned gold`() {
+        for (tile in ExpansionTile.entries) {
+            val game = GameSimulation(mode = MissionMode.EXPANSION)
+            playCampaign(game) {
+                if (it.needsExpansion) assertTrue(it.expand(tile).success)
+                val plan = listOf(
+                    Placement(TowerType.RAPID, 604.0, 214.0),
+                    Placement(TowerType.CANNON, 692.0, 346.0),
+                    Placement(TowerType.FROST, 648.0, 214.0),
+                    Placement(TowerType.RAIL, 780.0, 258.0),
+                    Placement(TowerType.RAPID, 824.0, 390.0),
+                    Placement(TowerType.SUNDER, 736.0, 390.0),
+                )
+                fortifyUsing(it, plan)
+            }
+            assertEquals(GameState.WON, game.state, tile.name)
+        }
+    }
+
+    @Test
+    fun `a fresh profile can win all five training missions with its available towers`() {
+        val profile = FieldProfile(trainingCleared = 0)
+        for ((index, map) in Training.maps.withIndex()) {
+            val game = GameSimulation(map, mode = MissionMode.TRAINING, trainingCleared = profile.trainingCleared)
+            val layout = if (map == BattleMap.CORRIDOR) buildPlan.toMutableList().apply {
+                this[1] = Placement(TowerType.RAPID, 381.0, 286.0)
+                this[2] = Placement(TowerType.CANNON, 530.0, 226.0)
+            } else planFor(map)
+            playCampaign(game) { fortifyUsing(it, layout.filter { placement -> it.isUnlocked(placement.type) }) }
+            assertEquals(GameState.WON, game.state, map.title)
+            profile.applyTraining(profile.trainingAfterMission(game))
+            assertEquals(index + 1, profile.trainingCleared)
+            assertEquals(index + 1, profile.trainingAfterMission(game))
+        }
+        assertTrue(TowerType.entries.all { Training.unlocked(it, profile.trainingCleared, 1) })
+    }
+
     private fun playCampaign(prepare: (GameSimulation) -> Unit): GameSimulation =
         playCampaign(GameSimulation(), prepare = prepare)
 
@@ -268,7 +320,10 @@ class BalanceSimulationTest {
         BattleMap.TWIN_LOCKS -> twinLocksPlan
         BattleMap.EMBER_RIDGE -> emberRidgePlan
         BattleMap.SALT_CAUSEWAY -> saltCausewayPlan
-        BattleMap.GLASS_FORK -> glassForkPlan
+        BattleMap.GLASS_FORK -> glassForkPlan.toMutableList().apply {
+            // Prioritize splash and slow for shield escorts before buying the first Rail.
+            add(6, removeAt(4))
+        }
         BattleMap.IRON_BASIN -> ironBasinPlan
         BattleMap.CONFLUENCE -> error("Confluence is a Shifting Front map")
     }
@@ -396,13 +451,13 @@ class BalanceSimulationTest {
         Placement(TowerType.RAPID, 736.0, 346.0),
         Placement(TowerType.RAIL, 560.0, 346.0),
         Placement(TowerType.CANNON, 340.0, 126.0),
+        Placement(TowerType.CANNON, 472.0, 302.0),
         Placement(TowerType.FROST, 692.0, 214.0),
         Placement(TowerType.INFERNO, 164.0, 170.0),
         Placement(TowerType.BEACON, 516.0, 346.0),
         Placement(TowerType.ARC, 648.0, 214.0),
         Placement(TowerType.SUNDER, 692.0, 346.0),
         Placement(TowerType.VENOM, 384.0, 126.0),
-        Placement(TowerType.CANNON, 472.0, 302.0),
         Placement(TowerType.RAIL, 736.0, 214.0),
         Placement(TowerType.ARC, 780.0, 390.0),
         Placement(TowerType.INFERNO, 736.0, 390.0),

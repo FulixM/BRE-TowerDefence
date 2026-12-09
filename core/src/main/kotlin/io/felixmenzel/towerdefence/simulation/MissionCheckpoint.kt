@@ -40,14 +40,69 @@ internal data class MissionCheckpoint(
     val echoDelayed: Boolean = false,
     val damageWave: Map<TowerType, Double> = emptyMap(),
     val damageRun: Map<TowerType, Double> = emptyMap(),
+    val operationRoute: OperationRoute? = null,
+    val operationReserveAvailable: Boolean = false,
+    val expansionTiles: List<ExpansionTile> = emptyList(),
+    val trainingCleared: Int? = null,
+    val healthWave: Map<TowerType, Double> = emptyMap(),
+    val healthRun: Map<TowerType, Double> = emptyMap(),
+    val shieldWave: Map<TowerType, Double> = emptyMap(),
+    val shieldRun: Map<TowerType, Double> = emptyMap(),
+    val echoSourceId: Long? = null,
+    val confluenceTowerId: Long? = null,
+    val confluenceMedalEarned: Boolean = false,
 )
 
 internal fun MissionCheckpoint.hasValidFrontlineAndDamage(): Boolean =
-    (mode == MissionMode.FRONTLINE || !towerMoved && !echoDelaySpent && !echoDelayed) &&
+    (mode == MissionMode.FRONTLINE || mode == MissionMode.OPERATION || !towerMoved && !echoDelaySpent && !echoDelayed) &&
         (!towerMoved || wave > 0) && (!echoDelaySpent || wave > 1) &&
         (!echoDelayed || !echoDelaySpent && echo.impacts.isNotEmpty()) &&
         damageRun.values.all { it.isFinite() && it > 0.0 } &&
         damageWave.all { (type, amount) -> amount.isFinite() && amount > 0.0 && amount <= (damageRun[type] ?: 0.0) }
+
+internal fun MissionCheckpoint.hasValidWave(): Boolean {
+    val total = mode.waveCount(map)
+    val canSaveCompletion = mode == MissionMode.OPERATION && map != Operation.finale
+    return wave in 0 until total || canSaveCompletion && wave == total
+}
+
+internal fun MissionCheckpoint.hasValidOperation(): Boolean {
+    if (mode != MissionMode.OPERATION) return operationRoute == null && !operationReserveAvailable
+    if (!Operation.validStage(map, operationRoute)) return false
+    if (operationRoute == null && operationReserveAvailable) return false
+    if (towerMoved && operationRoute != OperationRoute.SALT) return false
+    if ((echoDelaySpent || echoDelayed) && operationRoute != OperationRoute.GLASS) return false
+    if (operationReserveAvailable && (towerMoved || echoDelaySpent) || echoDelayed && !operationReserveAvailable) return false
+    if (map == operationRoute?.map && !operationReserveAvailable && !towerMoved && !echoDelaySpent) return false
+    if (wave == mode.waveCount(map)) return echo.armedTowerId == null && echo.impacts.isEmpty() && !echoDelayed
+    return true
+}
+
+internal fun MissionCheckpoint.hasValidExpansion(): Boolean {
+    if (mode != MissionMode.EXPANSION) return expansionTiles.isEmpty()
+    return gridPlacement && !elevatedTerrain && expansionTiles.size in (wave - 1).coerceAtLeast(0)..wave &&
+        expansionTiles.size < Expansion.WAVES
+}
+
+internal fun MissionCheckpoint.hasValidTraining(): Boolean =
+    (trainingCleared == null || trainingCleared in 0..Training.maps.size) &&
+        (mode != MissionMode.TRAINING || Training.validStage(map, trainingCleared))
+
+internal fun MissionCheckpoint.hasValidDamageSplitAndMedal(): Boolean {
+    fun validSplit(health: Map<TowerType, Double>, shield: Map<TowerType, Double>, total: Map<TowerType, Double>): Boolean {
+        if ((health.values + shield.values).any { !it.isFinite() || it <= 0.0 }) return false
+        return (health.keys + shield.keys).all { type ->
+            val recorded = total[type] ?: return@all false
+            (health[type] ?: 0.0) + (shield[type] ?: 0.0) <= recorded * (1.0 + 1e-8)
+        }
+    }
+    if (!validSplit(healthWave, shieldWave, damageWave) || !validSplit(healthRun, shieldRun, damageRun)) return false
+    val hasMedalData = echoSourceId != null || confluenceTowerId != null || confluenceMedalEarned
+    if (hasMedalData && (mode != MissionMode.FRONTLINE || map != BattleMap.CONFLUENCE)) return false
+    return (echoSourceId == null || echoSourceId in 1 until nextTowerId && echo.impacts.isNotEmpty()) &&
+        (confluenceTowerId == null || wave == 3 && towerMoved && confluenceTowerId == echoSourceId) &&
+        (!confluenceMedalEarned || wave >= 4 && towerMoved)
+}
 
 internal fun MissionCheckpoint.hasValidReports(): Boolean {
     val count = wave.coerceAtMost(GameSimulation.TOTAL_WAVES)
@@ -99,7 +154,11 @@ class MissionSaves(
 }
 
 private object MissionCheckpointCodec {
-    private const val VERSION = 8
+    private const val VERSION = 12
+    private const val TRAINING_VERSION = 11
+    private const val EXPANSION_VERSION = 10
+    private const val OPERATION_VERSION = 9
+    private const val BASE_VERSION = 8
     private const val MAX_ENCODED_LENGTH = 1_000_000
     private const val MAX_TOWERS = 512
     private const val MAX_IMPACTS = 4096
@@ -140,7 +199,15 @@ private object MissionCheckpointCodec {
     private fun checksum(bytes: ByteArray, length: Int) = CRC32().apply { update(bytes, 0, length) }.value.toInt()
 
     private fun DataOutputStream.writeCheckpoint(checkpoint: MissionCheckpoint) {
-        writeInt(VERSION)
+        val version = when {
+            checkpoint.healthRun.isNotEmpty() || checkpoint.shieldRun.isNotEmpty() || checkpoint.echoSourceId != null ||
+                checkpoint.confluenceTowerId != null || checkpoint.confluenceMedalEarned -> VERSION
+            checkpoint.trainingCleared != null -> TRAINING_VERSION
+            checkpoint.mode == MissionMode.OPERATION -> OPERATION_VERSION
+            checkpoint.mode == MissionMode.EXPANSION -> EXPANSION_VERSION
+            else -> BASE_VERSION
+        }
+        writeInt(version)
         writeUTF(checkpoint.map.name)
         writeUTF(checkpoint.difficulty.name)
         writeBoolean(checkpoint.seed != null)
@@ -181,6 +248,23 @@ private object MissionCheckpointCodec {
         writeBoolean(checkpoint.echoDelayed)
         writeDamage(checkpoint.damageWave)
         writeDamage(checkpoint.damageRun)
+        if (version >= OPERATION_VERSION) {
+            writeUTF(checkpoint.operationRoute?.name.orEmpty())
+            writeBoolean(checkpoint.operationReserveAvailable)
+        }
+        if (version >= EXPANSION_VERSION) {
+            writeUTF(checkpoint.expansionTiles.joinToString("") { if (it == ExpansionTile.LOOP) "L" else "S" })
+        }
+        if (version >= TRAINING_VERSION) writeInt(checkpoint.trainingCleared ?: -1)
+        if (version >= VERSION) {
+            writeDamage(checkpoint.healthWave)
+            writeDamage(checkpoint.healthRun)
+            writeDamage(checkpoint.shieldWave)
+            writeDamage(checkpoint.shieldRun)
+            writeLong(checkpoint.echoSourceId ?: 0L)
+            writeLong(checkpoint.confluenceTowerId ?: 0L)
+            writeBoolean(checkpoint.confluenceMedalEarned)
+        }
     }
 
     private fun DataOutputStream.writeDamage(damage: Map<TowerType, Double>) {
@@ -236,6 +320,17 @@ private object MissionCheckpointCodec {
             version >= 8 && readFlag(),
             if (version >= 8) readDamage() else emptyMap(),
             if (version >= 8) readDamage() else emptyMap(),
+            if (version >= 9) readUTF().takeIf { it.isNotEmpty() }?.let(OperationRoute::valueOf) else null,
+            version >= 9 && readFlag(),
+            if (version >= 10) readExpansionTiles() else emptyList(),
+            if (version >= 11) readInt().takeUnless { it == -1 } else null,
+            if (version >= 12) readDamage() else emptyMap(),
+            if (version >= 12) readDamage() else emptyMap(),
+            if (version >= 12) readDamage() else emptyMap(),
+            if (version >= 12) readDamage() else emptyMap(),
+            if (version >= 12) readLong().takeUnless { it == 0L } else null,
+            if (version >= 12) readLong().takeUnless { it == 0L } else null,
+            version >= 12 && readFlag(),
         )
     }
 
@@ -294,6 +389,18 @@ private object MissionCheckpointCodec {
         return RecordedImpact(delay, damage, shot)
     }
 
+    private fun DataInputStream.readExpansionTiles(): List<ExpansionTile> {
+        val tiles = readUTF()
+        require(tiles.length < Expansion.WAVES)
+        return tiles.map {
+            when (it) {
+                'L' -> ExpansionTile.LOOP
+                'S' -> ExpansionTile.STRAIGHT
+                else -> throw IllegalArgumentException("Unknown expansion tile")
+            }
+        }
+    }
+
     private fun DataInputStream.readFlag(): Boolean {
         val value = readUnsignedByte()
         require(value <= 1)
@@ -307,7 +414,8 @@ private object MissionCheckpointCodec {
     }
 
     private fun MissionCheckpoint.isValid(): Boolean {
-        if (!mode.supports(map, seed) || elevatedTerrain && !mode.supportsElevation || wave !in 0 until mode.waveCount(map) || tick !in 0..Long.MAX_VALUE / 2) return false
+        if (mode == MissionMode.FACTION_REMIX && !gridPlacement) return false
+        if (!mode.supports(map, seed) || elevatedTerrain && !mode.supportsElevation || !hasValidWave() || tick !in 0..Long.MAX_VALUE / 2) return false
         if (seed != null && gridPlacement && !elevatedTerrain) return false
         if (!ResearchLoadout.appliesTo(mode, seed) && research != ResearchLoadout.EMPTY) return false
         if (gold < 0 || lives !in 1..difficulty.startingLives || kills < 0 || leaked < 0) return false
@@ -315,12 +423,12 @@ private object MissionCheckpointCodec {
         if (useUpperRoute && map.alternatePath == null) return false
         if (nextEnemyId !in 1..Long.MAX_VALUE / 2 || nextTowerId !in 1..Long.MAX_VALUE / 2) return false
 
-        if (!hasValidFrontlineAndDamage() || lastBuildUndoable && !hasUndoableBuild()) return false
+        if (!hasValidDamageSplitAndMedal() || !hasValidTraining() || !hasValidExpansion() || !hasValidOperation() || !hasValidFrontlineAndDamage() || lastBuildUndoable && !hasUndoableBuild()) return false
         val towerIds = towers.map { it.id }.toSet()
         if (towerIds.size != towers.size || echo.armedTowerId?.let { it !in towerIds } == true) return false
         if (towers.any { tower ->
                 tower.id !in 1 until nextTowerId || tower.level !in 1..Tower.MAX_LEVEL ||
-                    tower.type.requiredRank > fieldRank || !onBoard(tower.x, tower.y, GameSimulation.BUILD_MARGIN) ||
+                    !Training.unlocked(tower.type, trainingCleared, fieldRank) || !onBoard(tower.x, tower.y, GameSimulation.BUILD_MARGIN) ||
                     tower.nextAttackTick !in 0..tick + railModule.maxAttackInterval(tower.type) ||
                     tower.cannonSpecialization != CannonSpecialization.STANDARD &&
                         (tower.type != TowerType.CANNON || tower.level != Tower.MAX_LEVEL)
