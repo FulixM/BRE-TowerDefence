@@ -2,8 +2,10 @@ package io.felixmenzel.towerdefence.simulation
 
 import java.util.Collections
 
+internal const val CONFLUENCE_MERGE_X = 520.0
+
 private val confluenceSharedPath = listOf(
-    Waypoint(520.0, 290.0),
+    Waypoint(CONFLUENCE_MERGE_X, 290.0),
     Waypoint(660.0, 290.0),
     Waypoint(730.0, 390.0),
     Waypoint(850.0, 390.0),

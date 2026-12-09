@@ -20,7 +20,7 @@ Use **Mission** to choose a route and difficulty. The mission screen previews th
 
 ### Campaign maps
 
-The campaign offers eight maps with 20 waves each. The arrows above the difficulty row open the second page in Mission Setup. Each map below has a signature assault in waves 8, 12, 16 and 20 in both Classic and Remix.
+The campaign offers eight maps with 20 waves each. The arrows above the difficulty row open the second page in Mission Setup. Each map below has a signature assault in waves 8, 12, 16 and 20 in Classic and the original Remix rules.
 
 | Map | Route and pressure |
 | --- | --- |
@@ -33,7 +33,9 @@ The campaign offers eight maps with 20 waves each. The arrows above the difficul
 
 **Twin Locks** adds two tight turns in the middle of the route. The **Tremor** tower (`0`) slows groups around an impact and unlocks at field rank 2. Finished missions award profile XP for cleared waves, plus a victory bonus. The profile saves locally and carries over between missions.
 
-Choose **Remix** in mission setup to vary enemy order, spawn spacing and the position and size of the hills. Reroll for a new seed, or retry a mission to keep its seed and timings. **Copy code** shares the map, difficulty and seed. **Paste Remix code** loads those settings from the clipboard. The mission setup shows the local best for that code by waves cleared, then lives and kills. New Remix codes start with `BRE3`. The game also accepts older `BRE1` and `BRE2` codes under their original placement rules and stores their scores separately.
+Choose **Remix** in mission setup to vary enemy order, spawn spacing and the position and size of the hills. Reroll for a new seed, or retry a mission to keep its seed and timings. **Copy code** shares the map, difficulty and seed. **Paste Remix code** loads those settings from the clipboard. The mission setup shows the local best for that code by waves cleared, then lives and kills. Standard Remix codes start with `BRE3`. The game also accepts older `BRE1` and `BRE2` codes under their original placement rules and stores their scores separately.
+
+On **Glass Fork**, switch from Classic to **Faction Remix** for six waves against one seed-selected faction. The briefing identifies the enemy and its counters before you build. Mech Columns field shields and armor for Sunder and Rail to counter. Scrap Orcs use tight runner packs and armored leaders, which favor Frost and Cannon. Reroll to change the seed, or share a `BRE4-G-…` code to replay the same faction and formations. Existing Glass Fork Remix codes retain their original waves and records.
 
 On **Twin Locks**, **Glass Fork** and **Iron Basin**, press **V** between Classic or Remix waves to switch paths. Both routes remain reserved for enemies, and purple markers show the first recorded echo impact positions. At field rank 3, choose a **Tremor** module in mission setup. Wide covers a larger area with a weaker slow. Focused covers a smaller area with a stronger slow. The chosen module applies to the whole mission, including recorded echoes.
 
@@ -58,6 +60,60 @@ Classic maps have fixed hill layouts. Remix uses the seed for hill layout while 
 Quick missions and missions resumed from older saves retain their original terrain and range.
 
 Choose **Quick mission / 6 waves** in Mission Setup for a fixed 330-gold start and mixed squads on The Corridor. Quick missions have separate local bests for each difficulty.
+
+### Training and developer sessions
+
+A new profile starts with Pulse, Cannon and Frost. Five six-wave training
+missions unlock Rail, Sunder, Arc and Venom, Inferno and Beacon, then Tremor.
+Return to the next lesson from the Mission menu. Existing profiles keep their
+previous tower access.
+
+Open an isolated developer session with
+`./gradlew :lwjgl3:run -PbreDev` or `java -Dbre.dev=true -jar <game.jar>`.
+Press **F12**, enable **All towers**, and restart with the selected roster.
+The session uses temporary progress and records no rewards or checkpoints.
+
+### Operation
+
+Choose **Mission → Operation** for a run through three battlefields with six
+waves each. Win at Ember Ridge, then choose a route and its tactical reserve.
+
+| Route | Threat | One-time reserve |
+| --- | --- | --- |
+| Salt Causeway | Fast squads on a short crossing | Relocate one tower after clearing a wave |
+| Glass Fork | Shielded squads on a route you can switch | Delay the next playback of a recorded echo by three seconds |
+
+Both routes lead to an Iron Basin finale with armored convoys and a Commander.
+An unused reserve carries into the finale. Each stage starts with a fresh base,
+330 gold, and an empty grid. The game saves between waves and at stage
+transitions. Field XP is credited when the operation ends.
+
+### Expansion
+
+Choose **Mission → Expansion** to defend the Frontier. The first wave uses
+the sector around your core. After each of the first three waves, open one
+more strip of the map. The enemy entry moves to the new strip, and your towers
+keep their positions. The new strip opens four columns of build squares.
+
+| Sector | Trade-off |
+| --- | --- |
+| Supply Road | A short approach and 45 bonus gold |
+| Switchback | A longer approach and different build squares |
+
+The choice is required before the next wave starts. The game saves the route
+and sectors between waves. Clear wave four to win.
+
+### Endless
+
+Choose **Mission → Endless**, then pick any of the eight campaign maps. Start
+with 330 gold and hold the core as long as you can. Enemy health grows by 28%
+per wave through the playable range. More enemies spawn with shorter gaps,
+they move faster, and a Commander leads every fifth wave. Wave clear bonuses
+stop increasing after wave 20.
+
+The game saves between waves and tracks the highest cleared wave separately
+for each map and difficulty. The wave report shows the last 20 waves. Endless
+uses the standard tower roster and awards field XP at the end of a run.
 
 Once a **Cannon** reaches level 3, you can specialize it once. Wide trades firing rate for splash radius. Rapid fires more often with a smaller blast. Echoes retain each shot's recorded radius.
 
@@ -121,6 +177,6 @@ Open **Mission → Shifting Front** and choose a map.
 | Twin Locks | 8 | Waves 3 and 6 |
 | Confluence | 6 | Wave 4 |
 
-Confluence has two separate entries leading to one shared lane. Build near the junction to cover both approaches, or put a tower up front and record it in wave 3. Use **Move tower (1)** before wave 4 to cover the new approach while the echo fires from the old position.
+Confluence has two separate entries leading to one shared lane. Build near the junction to cover both approaches, or put a tower up front and record it in wave 3. Use **Move tower (1)** before wave 4 to cover the new approach while the echo fires from the old position. Earn the Confluence medal by clearing wave 4 after the moved tower hits the main column and its echo hits the rear guard, both before the junction. The wave report shows the result and the mission card keeps the medal across runs.
 
 Before each shift, cyan marks the new main route and amber marks the route used by two rear guards. The violet marker shows the echo’s origin. The echo button shows the time of the first shot after wave start. You can move one tower and use one **+3s** echo delay per mission.
