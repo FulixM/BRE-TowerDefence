@@ -22,8 +22,11 @@ import io.felixmenzel.towerdefence.simulation.BattleMap
 import io.felixmenzel.towerdefence.simulation.Bastion
 import io.felixmenzel.towerdefence.simulation.Marshal
 import io.felixmenzel.towerdefence.simulation.Enemy
+import io.felixmenzel.towerdefence.simulation.EnemyFaction
 import io.felixmenzel.towerdefence.simulation.EnemyType
+import io.felixmenzel.towerdefence.simulation.Expansion
 import io.felixmenzel.towerdefence.simulation.GameSimulation
+import io.felixmenzel.towerdefence.simulation.MissionMode
 import io.felixmenzel.towerdefence.simulation.GameState
 import io.felixmenzel.towerdefence.simulation.Tower
 import io.felixmenzel.towerdefence.simulation.TowerType
@@ -188,14 +191,15 @@ class WorldRenderer(private val fonts: ScreenFonts) : Disposable {
         }
         shapes.color = palette.background
         shapes.rect(0f, 0f, WIDTH, HEIGHT)
-        drawGroundDetails(simulation.battleMap, palette)
+        if (simulation.mode == MissionMode.EXPANSION) drawExpansionGround(simulation)
+        else drawGroundDetails(simulation.battleMap, palette)
         if (!simulation.gridPlacement) {
             shapes.color = palette.grid
             for (x in 0..900 step 30) shapes.rect(x.toFloat(), 0f, 1f, HEIGHT)
             for (y in 0..560 step 30) shapes.rect(0f, y.toFloat(), WIDTH, 1f)
         }
         terrainRenderer.draw(simulation.battleMap, simulation.terrain.terraces)
-        if (simulation.gridPlacement) drawBuildGrid(palette, placing)
+        if (simulation.gridPlacement) drawBuildGrid(palette, placing, simulation.frontierX)
         if (simulation.battleMap == BattleMap.SWITCHBACK) drawRelayTrim()
         val previewShift = simulation.state == GameState.PREPARING && simulation.hasRearGuard
         simulation.inactivePath?.let { alternate ->
@@ -557,7 +561,11 @@ class WorldRenderer(private val fonts: ScreenFonts) : Disposable {
         } else if (enemy.isCommander) COMMAND_LINK else when (enemy.type) {
             EnemyType.ARMORED -> ORANGE
             EnemyType.FAST -> MAGENTA
-            EnemyType.NORMAL -> CORAL
+            EnemyType.NORMAL -> when (simulation.enemyFaction) {
+                EnemyFaction.MECH_COLUMN -> MECH_CHASSIS
+                EnemyFaction.SCRAP_ORCS -> ORC_PLATING
+                null -> CORAL
+            }
             EnemyType.PLATED -> PLATE_COLOR
             EnemyType.SHIELDED -> SHIELD
             EnemyType.VANGUARD -> ARMOR
@@ -580,10 +588,24 @@ class WorldRenderer(private val fonts: ScreenFonts) : Disposable {
                 } else shapes.rect(x - 4f, y - 4f, 8f, 8f)
             }
             EnemyType.FAST -> drawRunner(x, y, enemy, simulation)
-            EnemyType.NORMAL -> {
-                diamond(x, y, radius)
-                shapes.color = PANEL
-                diamond(x, y, 4f)
+            EnemyType.NORMAL -> when (simulation.enemyFaction) {
+                EnemyFaction.MECH_COLUMN -> {
+                    shapes.rect(x - 10f, y - 7f, 20f, 14f)
+                    shapes.rect(x - 7f, y - 10f, 14f, 20f)
+                    shapes.color = PANEL
+                    shapes.rect(x - 5f, y - 2f, 10f, 4f)
+                }
+                EnemyFaction.SCRAP_ORCS -> {
+                    diamond(x, y, radius)
+                    shapes.triangle(x - 11f, y - 6f, x - 5f, y + 4f, x + 3f, y - 7f)
+                    shapes.color = PANEL
+                    shapes.rectLine(x - 4f, y - 3f, x + 4f, y + 3f, 2f)
+                }
+                null -> {
+                    diamond(x, y, radius)
+                    shapes.color = PANEL
+                    diamond(x, y, 4f)
+                }
             }
             EnemyType.PLATED -> {
                 shapes.rect(x - 10f, y - 10f, 20f, 20f)
@@ -628,9 +650,13 @@ class WorldRenderer(private val fonts: ScreenFonts) : Disposable {
         } else drawDefenseMeter(x - 15f, y + 19f, 4f, health, healthColor, BORDER)
 
         val hasShield = enemy.maxShield > 0.0
-        if (hasShield) {
+        if (hasShield && enemy.shield > 0) {
             val shield = (enemy.shield / enemy.maxShield).toFloat().coerceIn(0f, 1f)
             drawDefenseMeter(x - 15f, y + 26f, 3f, shield, SHIELD, SHIELD_TRACK_EDGE)
+            shapes.color = DEFENSE_TRACK
+            diamond(x - 21f, y + 27f, 4f)
+            shapes.color = SHIELD
+            diamond(x - 21f, y + 27f, 2.5f)
         }
         if (enemy.type.damageMultiplier < 1.0) {
             // Fixed plates signify passive resistance. Only health and shield have a fill level.
@@ -765,14 +791,30 @@ class WorldRenderer(private val fonts: ScreenFonts) : Disposable {
         }
     }
 
-    private fun drawBuildGrid(palette: BoardPalette, placing: Boolean) {
-        val left = BuildGrid.LEFT.toFloat()
+    private fun drawExpansionGround(simulation: GameSimulation) {
+        val frontier = simulation.frontierX.toFloat()
+        shapes.color = PANEL
+        shapes.rect(0f, 0f, frontier, HEIGHT)
+        shapes.color = BORDER
+        for (y in 128..468 step 20) shapes.rect(0f, y.toFloat(), frontier, 1f)
+        shapes.color = CYAN
+        shapes.rect(frontier, 0f, 2f, HEIGHT)
+        for (index in 1..simulation.expansionTiles.size) {
+            val seam = (frontier + index * Expansion.STRIP_WIDTH)
+            shapes.setColor(CYAN.r, CYAN.g, CYAN.b, 0.25f)
+            for (y in 30..530 step 22) shapes.rect(seam, y.toFloat(), 1.5f, 8f)
+        }
+    }
+
+    private fun drawBuildGrid(palette: BoardPalette, placing: Boolean, frontier: Int) {
+        val left = maxOf(BuildGrid.LEFT, frontier).toFloat()
+        val columns = BuildGrid.COLUMNS - (left.toInt() - BuildGrid.LEFT) / BuildGrid.SIZE
         val bottom = BuildGrid.BOTTOM.toFloat()
-        val width = (BuildGrid.COLUMNS * BuildGrid.SIZE).toFloat()
+        val width = (columns * BuildGrid.SIZE).toFloat()
         val height = (BuildGrid.ROWS * BuildGrid.SIZE).toFloat()
         val ink = if (placing) MUTED else palette.majorGrid
         shapes.setColor(ink.r, ink.g, ink.b, if (placing) 0.46f else 0.68f)
-        for (column in 0..BuildGrid.COLUMNS) {
+        for (column in 0..columns) {
             shapes.rect(left + column * BuildGrid.SIZE - 0.5f, bottom, 1f, height)
         }
         for (row in 0..BuildGrid.ROWS) {
@@ -795,6 +837,7 @@ class WorldRenderer(private val fonts: ScreenFonts) : Disposable {
 
     private fun drawPreview(simulation: GameSimulation, type: TowerType, cursorX: Double, cursorY: Double) {
         val position = simulation.buildPosition(cursorX, cursorY) ?: return
+        if (position.x < simulation.frontierX) return
         val x = position.x.toFloat()
         val y = position.y.toFloat()
         val valid = simulation.placementError(cursorX, cursorY) == null &&
@@ -833,11 +876,17 @@ class WorldRenderer(private val fonts: ScreenFonts) : Disposable {
             else -> 32f
         }
         val headerY = if (simulation.battleMap == BattleMap.IRON_BASIN) 501f else 490f
-        font.draw(batch, "BRE / $gridName", headerX, headerY)
+        val expanding = simulation.mode == MissionMode.EXPANSION
+        font.draw(batch, if (expanding) "BRE / FRONTIER" else "BRE / $gridName", if (expanding) 670f else headerX, headerY)
         font = fonts.get(0.75f)
         font.color = DIM
         val sector = (simulation.battleMap.ordinal + 1).toString().padStart(2, '0')
-        font.draw(batch, "SECTOR $sector    /    ${simulation.battleMap.title.uppercase(Locale.ROOT)}", headerX, headerY - 20f)
+        if (expanding) {
+            font.draw(batch, "${simulation.expansionTiles.size + 1} / 4 SECTORS OPEN", 670f, headerY - 20f)
+            if (simulation.frontierX >= 186) font.draw(batch, "UNEXPLORED", 32f, headerY)
+        } else {
+            font.draw(batch, "SECTOR $sector    /    ${simulation.battleMap.title.uppercase(Locale.ROOT)}", headerX, headerY - 20f)
+        }
         val tip = if (simulation.elevatedTerrain) "HIGH GROUND EXTENDS REACH  /  DOTS SHOW ROUTE COVERAGE"
             else "BUILD OFF THE ROUTE  /  PROTECT THE CORE"
         font.draw(batch, tip, 32f, 28f)
@@ -1013,6 +1062,8 @@ class WorldRenderer(private val fonts: ScreenFonts) : Disposable {
         val SHADOW = Color(0.005f, 0.009f, 0.02f, 0.75f)
         val CYAN = Color.valueOf("59d8ea")
         val ORANGE = Color.valueOf("ffba6b")
+        private val MECH_CHASSIS = Color.valueOf("a5b7cd")
+        private val ORC_PLATING = Color.valueOf("b8c677")
         val UPGRADE_COVERAGE = Color.valueOf("ffd278")
         val ICE = Color.valueOf("a8bfff")
         val CORAL = Color.valueOf("ff7d83")

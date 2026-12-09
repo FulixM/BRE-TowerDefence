@@ -17,6 +17,7 @@ import io.felixmenzel.towerdefence.rendering.ScreenFonts
 import io.felixmenzel.towerdefence.rendering.WorldRenderer
 import io.felixmenzel.towerdefence.Main
 import io.felixmenzel.towerdefence.simulation.Enemy
+import io.felixmenzel.towerdefence.simulation.EnemyFaction
 import io.felixmenzel.towerdefence.simulation.EnemyType
 import io.felixmenzel.towerdefence.simulation.CannonSpecialization
 import io.felixmenzel.towerdefence.simulation.FieldProfile
@@ -55,6 +56,7 @@ object DesktopSmokeTest {
     }
 
     private const val PROFILE_NAME = "bre-tower-defence-smoke"
+    private const val TRAINING_PROFILE = "bre-tower-defence-smoke-training"
 
     private class SmokeApplication : ApplicationAdapter() {
         private var game = Main(PROFILE_NAME)
@@ -71,6 +73,7 @@ object DesktopSmokeTest {
         private var expectedRefund = 0
         private var checkpointGold = 0
         private var screenshotWritten = false
+        private var regularSnapshot = emptyMap<String, Any?>()
         private var normalCapHeight = 0f
         private var normalNativeCapHeight = 0f
 
@@ -556,10 +559,19 @@ object DesktopSmokeTest {
                 337 -> {
                     writeScreenshot("-confluence-shift")
                     playConfluenceWave()
-                    check(simulation.waveReports.last().echoHits > 0)
-                    key(Input.Keys.M)
+                    check(simulation.waveReports.last().echoHits > 0 && simulation.confluenceMedalEarned)
+                    click(208f, 390f + DefenseScreen.BOARD_Y)
+                    key(Input.Keys.T) // Mark the checkpoint dirty after stepping the simulation directly.
+                    key(Input.Keys.L)
+                    check(privateField<Boolean>(screen, "reportOpen"))
                 }
                 338 -> {
+                    check(Gdx.app.getPreferences(PROFILE_NAME).getBoolean("profile.confluence-medal"))
+                    writeScreenshot("-confluence-medal")
+                    key(Input.Keys.L)
+                    key(Input.Keys.M)
+                    screen.render(0f) // Refresh hit areas for the newly opened menu.
+                    writeScreenshot("-confluence-medal-card")
                     click(701f, 510f) // Switch from Confluence to Campaign.
                     check(privateField<MissionMode>(screen, "pendingMode") == MissionMode.CAMPAIGN)
                     check(privateField<Int>(screen, "pendingMapPage") == 0)
@@ -616,6 +628,10 @@ object DesktopSmokeTest {
                 }
                 355 -> {
                     check(privateField<Int>(screen, "pendingMapPage") == 1)
+                    click(250f, 222f)
+                    check(privateField<MissionMode>(screen, "pendingMode") == MissionMode.FACTION_REMIX)
+                    click(250f, 222f)
+                    check(privateField<Int?>(screen, "pendingSeed") == null)
                     click(660f, 321f)
                     check(privateField<Int>(screen, "pendingMapPage") == 0)
                 }
@@ -694,11 +710,130 @@ object DesktopSmokeTest {
                 }
                 371 -> {
                     check(simulation.state == GameState.WON && !simulation.awaitingOperationAdvance)
+                    key(Input.Keys.M)
+                }
+                372 -> {
+                    click(442f, 510f)
+                    check(privateField<MissionMode>(screen, "pendingMode") == MissionMode.EXPANSION)
+                }
+                373 -> click(332f, 184f)
+                374 -> {
+                    check(simulation.mode == MissionMode.EXPANSION && simulation.frontierX == 538)
+                    writeScreenshot("-expansion-start")
+                    key(Input.Keys.NUM_1)
+                    click(604f, 214f + DefenseScreen.BOARD_Y)
+                    check(simulation.towerAt(604.0, 214.0) != null)
+                    clearExpansionWave()
+                }
+                375 -> {
+                    writeScreenshot("-expansion-choice")
+                    click(650f, 249f)
+                    check(!simulation.needsExpansion && simulation.frontierX == 362)
+                }
+                376 -> {
+                    writeScreenshot("-expansion-grown")
+                    clearExpansionWave()
+                }
+                377 -> {
+                    key(Input.Keys.NUM_1)
+                    check(simulation.frontierX == 186)
+                    clearExpansionWave()
+                }
+                378 -> {
+                    key(Input.Keys.NUM_2)
+                    check(simulation.frontierX == 10 && simulation.towers.size == 1)
+                }
+                379 -> {
+                    writeScreenshot("-expansion-complete")
+                    key(Input.Keys.SPACE)
+                    check(simulation.state == GameState.RUNNING && simulation.wave == 4)
+                    game.dispose()
+                    regularSnapshot = Gdx.app.getPreferences(PROFILE_NAME).get().toMap()
+                    game = Main(PROFILE_NAME, developerMode = true)
+                    createGame()
+                }
+                380 -> {
+                    check(!simulation.isUnlocked(TowerType.RAIL))
+                    key(Input.Keys.F12)
+                }
+                381 -> {
+                    writeScreenshot("-developer-menu")
+                    click(332f, 368f)
+                    click(332f, 293f)
+                    simulation = privateField(screen, "simulation")
+                    check(TowerType.entries.all(simulation::isUnlocked))
+                    clearOperationStage()
+                }
+                382 -> {
+                    game.dispose()
+                    check(regularSnapshot == Gdx.app.getPreferences(PROFILE_NAME).get().toMap())
+                    Gdx.app.getPreferences(TRAINING_PROFILE).clear()
+                    Gdx.app.getPreferences(TRAINING_PROFILE).flush()
+                    game = Main(TRAINING_PROFILE)
+                    createGame()
+                }
+                383 -> {
+                    check(simulation.mode == MissionMode.TRAINING && simulation.battleMap == BattleMap.CORRIDOR)
+                    check(TowerType.entries.count(simulation::isUnlocked) == 3)
+                    writeScreenshot("-training-start")
+                    clearOperationStage()
+                }
+                384 -> {
+                    check(Gdx.app.getPreferences(TRAINING_PROFILE).getInteger("profile.training-cleared") == 1)
+                    click(332f, 293f)
+                    simulation = privateField(screen, "simulation")
+                    check(simulation.battleMap == BattleMap.IRON_BASIN)
+                    check(simulation.isUnlocked(TowerType.RAIL) && !simulation.isUnlocked(TowerType.SUNDER))
+                    clearOperationStage()
+                }
+                385 -> {
+                    check(Gdx.app.getPreferences(TRAINING_PROFILE).getInteger("profile.training-cleared") == 2)
+                    game.dispose()
+                    game = Main(TRAINING_PROFILE)
+                    createGame()
+                    check(simulation.battleMap == BattleMap.GLASS_FORK && simulation.isUnlocked(TowerType.SUNDER))
+                    game.dispose()
+                    game = Main(PROFILE_NAME, developerMode = true)
+                    createGame()
+                    key(Input.Keys.M)
+                }
+                386 -> {
+                    Gdx.app.clipboard.contents = "BRE4-G-N-111111"
+                    click(253f, 139f)
+                    check(privateField<MissionMode>(screen, "pendingMode") == MissionMode.FACTION_REMIX)
+                    check(privateField<BattleMap>(screen, "pendingMap") == BattleMap.GLASS_FORK)
+                }
+                387 -> {
+                    writeScreenshot("-faction-remix-briefing")
+                    click(379f, 139f)
+                    check(Gdx.app.clipboard.contents == "BRE4-G-N-111111")
+                    key(Input.Keys.ENTER)
+                }
+                388 -> {
+                    check(simulation.enemyFaction == EnemyFaction.MECH_COLUMN && simulation.totalWaves == 6)
+                    key(Input.Keys.SPACE)
+                    repeat(200) { simulation.update() }
+                    check(simulation.enemies.any { it.type == EnemyType.SHIELDED })
+                }
+                389 -> {
+                    writeScreenshot("-faction-remix-mech")
                     screenshotWritten = true
-                    println("Desktop smoke passed for campaign, Shifting Front, Endless and Operation.")
+                    println("Desktop smoke passed for mission modes, faction briefing and launch, the Confluence medal, and training.")
                     Gdx.app.exit()
                 }
             }
+        }
+
+        private fun clearExpansionWave() {
+            key(Input.Keys.SPACE)
+            check(simulation.state == GameState.RUNNING)
+            repeat(1200) {
+                if (simulation.state == GameState.RUNNING) {
+                    simulation.update()
+                    simulation.enemies.forEach { it.takeDamage(10000.0, piercesArmor = true) }
+                }
+            }
+            check(simulation.needsExpansion)
         }
 
         private fun clearOperationStage() {
@@ -1022,6 +1157,8 @@ object DesktopSmokeTest {
             Gdx.app.clipboard.contents = previousClipboard.orEmpty()
             Gdx.app.getPreferences(PROFILE_NAME).clear()
             Gdx.app.getPreferences(PROFILE_NAME).flush()
+            Gdx.app.getPreferences(TRAINING_PROFILE).clear()
+            Gdx.app.getPreferences(TRAINING_PROFILE).flush()
             check(screenshotWritten) { "Smoke application closed before completing all checks" }
         }
 
