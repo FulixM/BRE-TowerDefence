@@ -93,7 +93,7 @@ data class ResearchProgress private constructor(
 
     fun resetUpgrades(): ResearchProgress = copy(loadout = ResearchLoadout.EMPTY)
 
-    internal fun encode(): String = "1|" + BattleMap.entries.joinToString(",") { map ->
+    internal fun encode(): String = "1|" + BattleMap.campaignMaps.joinToString(",") { map ->
         map.code + ":" + Difficulty.entries.joinToString(":") { best(map, it).toString() }
     } + "|" + ResearchTrack.entries.joinToString(",") { loadout.level(it).toString() }
 
@@ -113,9 +113,9 @@ data class ResearchProgress private constructor(
             val maps = mutableSetOf<BattleMap>()
             for (entry in sections[1].split(',')) {
                 val fields = entry.split(':')
-                val map = BattleMap.entries.firstOrNull { it.code == fields.first() } ?: return empty
+                val map = BattleMap.campaignMaps.firstOrNull { it.code == fields.first() } ?: return empty
                 if (fields.size != Difficulty.entries.size + 1 || !maps.add(map)) return empty
-                var easier = MissionMode.CAMPAIGN.waveCount
+                var easier = MissionMode.CAMPAIGN.waveCount(map)
                 for (difficulty in Difficulty.entries) {
                     val wave = fields[difficulty.ordinal + 1].toIntOrNull() ?: return empty
                     if (wave !in 0..easier) return empty

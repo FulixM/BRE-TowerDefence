@@ -1,6 +1,7 @@
 package io.felixmenzel.towerdefence.simulation
 
 import kotlin.test.Test
+import kotlin.test.assertNotNull
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
@@ -56,7 +57,7 @@ class BalanceSimulationTest {
 
     @Test
     fun `all maps are winnable on every difficulty with a budget legal mixed defense`() {
-        for (battleMap in BattleMap.entries) {
+        for (battleMap in BattleMap.campaignMaps) {
             for (difficulty in Difficulty.entries) {
                 val game = playCampaign(GameSimulation(battleMap, difficulty)) {
                     val plan = if (battleMap == BattleMap.CORRIDOR) buildPlan.toMutableList().apply {
@@ -69,7 +70,7 @@ class BalanceSimulationTest {
                     fortifyUsing(it, plan + reinforcements)
                 }
 
-                val mission = "$battleMap / $difficulty"
+                val mission = "$battleMap / $difficulty / wave ${game.wave}, leaks ${game.leakedEnemies}"
                 assertEquals(GameState.WON, game.state, mission)
                 assertEquals(game.totalWaves, game.wave, mission)
                 assertTrue(game.lives > 0, mission)
@@ -123,7 +124,7 @@ class BalanceSimulationTest {
 
     @Test
     fun `an undefended base loses on every mission option`() {
-        for (battleMap in BattleMap.entries) {
+        for (battleMap in BattleMap.campaignMaps) {
             for (difficulty in Difficulty.entries) {
                 val game = playCampaign(GameSimulation(battleMap, difficulty)) { }
 
@@ -200,6 +201,74 @@ class BalanceSimulationTest {
         }
     }
 
+    @Test
+    fun `each new detour can carry a full veteran campaign`() {
+        for ((map, plan) in listOf(BattleMap.GLASS_FORK to glassForkDetour, BattleMap.IRON_BASIN to ironBasinDetour)) {
+            val game = GameSimulation(map, Difficulty.VETERAN)
+            assertTrue(game.switchRoute().success)
+            playCampaign(game) {
+                val reinforcements = if (it.wave >= Bastion.WAVE - 1) lateReinforcements(map) else emptyList()
+                fortifyUsing(it, plan + reinforcements)
+            }
+
+            assertEquals(GameState.WON, game.state, map.title)
+            assertEquals(game.totalWaves, game.wave, map.title)
+            assertTrue(game.useUpperRoute)
+            assertTrue(game.lives > 0, map.title)
+        }
+    }
+
+    @Test
+    fun `both operation routes can win using earned gold`() {
+        for ((route, routePlan) in listOf(OperationRoute.SALT to saltCausewayPlan, OperationRoute.GLASS to glassForkPlan)) {
+            val opening = GameSimulation(BattleMap.EMBER_RIDGE, mode = MissionMode.OPERATION)
+            playCampaign(opening) { fortifyUsing(it, emberRidgePlan) }
+            val branch = assertNotNull(opening.advanceOperation(route))
+            playCampaign(branch) { fortifyUsing(it, routePlan) }
+            val finale = assertNotNull(branch.advanceOperation())
+            playCampaign(finale) { fortifyUsing(it, ironBasinPlan) }
+            assertEquals(GameState.WON, finale.state, route.name)
+        }
+    }
+
+    @Test
+    fun `both expansion strategies can win with earned gold`() {
+        for (tile in ExpansionTile.entries) {
+            val game = GameSimulation(mode = MissionMode.EXPANSION)
+            playCampaign(game) {
+                if (it.needsExpansion) assertTrue(it.expand(tile).success)
+                val plan = listOf(
+                    Placement(TowerType.RAPID, 604.0, 214.0),
+                    Placement(TowerType.CANNON, 692.0, 346.0),
+                    Placement(TowerType.FROST, 648.0, 214.0),
+                    Placement(TowerType.RAIL, 780.0, 258.0),
+                    Placement(TowerType.RAPID, 824.0, 390.0),
+                    Placement(TowerType.SUNDER, 736.0, 390.0),
+                )
+                fortifyUsing(it, plan)
+            }
+            assertEquals(GameState.WON, game.state, tile.name)
+        }
+    }
+
+    @Test
+    fun `a fresh profile can win all five training missions with its available towers`() {
+        val profile = FieldProfile(trainingCleared = 0)
+        for ((index, map) in Training.maps.withIndex()) {
+            val game = GameSimulation(map, mode = MissionMode.TRAINING, trainingCleared = profile.trainingCleared)
+            val layout = if (map == BattleMap.CORRIDOR) buildPlan.toMutableList().apply {
+                this[1] = Placement(TowerType.RAPID, 381.0, 286.0)
+                this[2] = Placement(TowerType.CANNON, 530.0, 226.0)
+            } else planFor(map)
+            playCampaign(game) { fortifyUsing(it, layout.filter { placement -> it.isUnlocked(placement.type) }) }
+            assertEquals(GameState.WON, game.state, map.title)
+            profile.applyTraining(profile.trainingAfterMission(game))
+            assertEquals(index + 1, profile.trainingCleared)
+            assertEquals(index + 1, profile.trainingAfterMission(game))
+        }
+        assertTrue(TowerType.entries.all { Training.unlocked(it, profile.trainingCleared, 1) })
+    }
+
     private fun playCampaign(prepare: (GameSimulation) -> Unit): GameSimulation =
         playCampaign(GameSimulation(), prepare = prepare)
 
@@ -249,6 +318,14 @@ class BalanceSimulationTest {
         BattleMap.SWITCHBACK -> switchbackPlan
         BattleMap.CROSSWIND -> crosswindPlan
         BattleMap.TWIN_LOCKS -> twinLocksPlan
+        BattleMap.EMBER_RIDGE -> emberRidgePlan
+        BattleMap.SALT_CAUSEWAY -> saltCausewayPlan
+        BattleMap.GLASS_FORK -> glassForkPlan.toMutableList().apply {
+            // Prioritize splash and slow for shield escorts before buying the first Rail.
+            add(6, removeAt(4))
+        }
+        BattleMap.IRON_BASIN -> ironBasinPlan
+        BattleMap.CONFLUENCE -> error("Confluence is a Shifting Front map")
     }
 
     private data class Placement(val type: TowerType, val x: Double, val y: Double)
@@ -306,6 +383,18 @@ class BalanceSimulationTest {
             Placement(TowerType.RAIL, 850.0, 385.0),
             Placement(TowerType.CANNON, 775.0, 505.0),
         )
+        BattleMap.EMBER_RIDGE,
+        BattleMap.SALT_CAUSEWAY,
+        BattleMap.GLASS_FORK -> emptyList()
+        BattleMap.IRON_BASIN -> listOf(
+            Placement(TowerType.INFERNO, 824.0, 390.0),
+            Placement(TowerType.CANNON, 868.0, 390.0),
+            Placement(TowerType.SUNDER, 824.0, 258.0),
+            Placement(TowerType.RAIL, 868.0, 434.0),
+            Placement(TowerType.ARC, 736.0, 214.0),
+            Placement(TowerType.RAPID, 868.0, 258.0),
+        )
+        BattleMap.CONFLUENCE -> error("Confluence is a Shifting Front map")
     }
 
     private val crosswindPlan = listOf(
@@ -339,4 +428,101 @@ class BalanceSimulationTest {
         Placement(TowerType.CANNON, 603.0, 417.0),
         Placement(TowerType.SUNDER, 730.0, 490.0),
     )
+
+    // Fire across the return lanes from both sides of the ridge.
+    private val emberRidgePlan = listOf(
+        Placement(TowerType.RAPID, 384.0, 390.0),
+        Placement(TowerType.RAPID, 516.0, 214.0),
+        Placement(TowerType.CANNON, 428.0, 346.0),
+        Placement(TowerType.INFERNO, 472.0, 390.0),
+        Placement(TowerType.FROST, 340.0, 390.0),
+        Placement(TowerType.RAIL, 604.0, 258.0),
+        Placement(TowerType.SUNDER, 560.0, 214.0),
+        Placement(TowerType.ARC, 428.0, 390.0),
+        Placement(TowerType.BEACON, 208.0, 302.0),
+        Placement(TowerType.VENOM, 604.0, 214.0),
+        Placement(TowerType.INFERNO, 736.0, 258.0),
+        Placement(TowerType.CANNON, 780.0, 214.0),
+    )
+
+    // Stagger firing positions on the long approach and protect the final ramp.
+    private val saltCausewayPlan = listOf(
+        Placement(TowerType.RAPID, 296.0, 126.0),
+        Placement(TowerType.RAPID, 736.0, 346.0),
+        Placement(TowerType.RAIL, 560.0, 346.0),
+        Placement(TowerType.CANNON, 340.0, 126.0),
+        Placement(TowerType.CANNON, 472.0, 302.0),
+        Placement(TowerType.FROST, 692.0, 214.0),
+        Placement(TowerType.INFERNO, 164.0, 170.0),
+        Placement(TowerType.BEACON, 516.0, 346.0),
+        Placement(TowerType.ARC, 648.0, 214.0),
+        Placement(TowerType.SUNDER, 692.0, 346.0),
+        Placement(TowerType.VENOM, 384.0, 126.0),
+        Placement(TowerType.RAIL, 736.0, 214.0),
+        Placement(TowerType.ARC, 780.0, 390.0),
+        Placement(TowerType.INFERNO, 736.0, 390.0),
+        Placement(TowerType.SUNDER, 604.0, 214.0),
+        Placement(TowerType.RAPID, 824.0, 302.0),
+        Placement(TowerType.CANNON, 648.0, 346.0),
+        Placement(TowerType.RAIL, 692.0, 170.0),
+        Placement(TowerType.ARC, 472.0, 346.0),
+    )
+
+    // A forward group slows either branch while the investment at the rejoin stays useful.
+    private val glassForkPlan = listOf(
+        Placement(TowerType.RAPID, 164.0, 214.0),
+        Placement(TowerType.RAPID, 384.0, 214.0),
+        Placement(TowerType.CANNON, 604.0, 346.0),
+        Placement(TowerType.FROST, 428.0, 170.0),
+        Placement(TowerType.RAIL, 428.0, 258.0),
+        Placement(TowerType.INFERNO, 648.0, 346.0),
+        Placement(TowerType.VENOM, 472.0, 258.0),
+        Placement(TowerType.ARC, 736.0, 302.0),
+        Placement(TowerType.SUNDER, 604.0, 390.0),
+        Placement(TowerType.BEACON, 384.0, 258.0),
+        Placement(TowerType.CANNON, 780.0, 346.0),
+        Placement(TowerType.RAPID, 560.0, 214.0),
+        Placement(TowerType.RAIL, 780.0, 302.0),
+        Placement(TowerType.CANNON, 428.0, 302.0),
+        Placement(TowerType.ARC, 560.0, 346.0),
+        Placement(TowerType.INFERNO, 780.0, 434.0),
+        Placement(TowerType.SUNDER, 648.0, 390.0),
+        Placement(TowerType.RAIL, 384.0, 302.0),
+        Placement(TowerType.RAPID, 824.0, 346.0),
+        Placement(TowerType.CANNON, 824.0, 434.0),
+    )
+
+    private val glassForkDetour = glassForkPlan.toMutableList().apply {
+        this[1] = Placement(TowerType.RAPID, 384.0, 346.0)
+        this[3] = Placement(TowerType.FROST, 428.0, 346.0)
+        this[11] = Placement(TowerType.RAPID, 384.0, 478.0)
+    }
+
+    // Concentrate fire across the causeway exit, with an entry tower thinning each squad.
+    private val ironBasinPlan = listOf(
+        Placement(TowerType.RAPID, 164.0, 214.0),
+        Placement(TowerType.RAPID, 604.0, 258.0),
+        Placement(TowerType.CANNON, 560.0, 258.0),
+        Placement(TowerType.RAIL, 516.0, 302.0),
+        Placement(TowerType.FROST, 648.0, 302.0),
+        Placement(TowerType.INFERNO, 428.0, 170.0),
+        Placement(TowerType.ARC, 604.0, 302.0),
+        Placement(TowerType.VENOM, 516.0, 258.0),
+        Placement(TowerType.SUNDER, 736.0, 258.0),
+        Placement(TowerType.BEACON, 384.0, 346.0),
+        Placement(TowerType.CANNON, 780.0, 258.0),
+        Placement(TowerType.ARC, 780.0, 390.0),
+        Placement(TowerType.RAIL, 560.0, 302.0),
+    )
+
+    private val ironBasinDetour = ironBasinPlan.toMutableList().apply {
+        this[1] = Placement(TowerType.RAPID, 340.0, 390.0)
+        this[2] = Placement(TowerType.CANNON, 648.0, 390.0)
+        this[4] = Placement(TowerType.FROST, 692.0, 390.0)
+        this[5] = Placement(TowerType.INFERNO, 428.0, 390.0)
+        this[7] = Placement(TowerType.VENOM, 560.0, 434.0)
+        this[8] = Placement(TowerType.SUNDER, 692.0, 434.0)
+        this[10] = Placement(TowerType.CANNON, 560.0, 390.0)
+    }
+
 }

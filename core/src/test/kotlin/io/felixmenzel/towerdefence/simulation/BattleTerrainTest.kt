@@ -13,8 +13,8 @@ import kotlin.test.assertTrue
 
 class BattleTerrainTest {
     @Test
-    fun `all maps offer high ground and seeds change only the hills`() {
-        for (map in BattleMap.entries) {
+    fun `all campaign maps offer high ground and seeds change only the hills`() {
+        for (map in BattleMap.campaignMaps) {
             val a = GameSimulation(map, seed = 583471)
             val b = GameSimulation(map, seed = 583471)
             val c = GameSimulation(map, seed = 583472)

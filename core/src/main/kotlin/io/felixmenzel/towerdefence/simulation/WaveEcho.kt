@@ -7,6 +7,9 @@ internal class WaveEcho(private val terrain: BattleTerrain = BattleTerrain.FLAT)
     var recordingTowerId: Long? = null
         private set
 
+    var recordedTowerId: Long? = null
+        private set
+
     private var waveStartTick = 0L
     private var playbackDelay = 0L
     private var recording = mutableListOf<RecordedImpact>()
@@ -23,10 +26,11 @@ internal class WaveEcho(private val terrain: BattleTerrain = BattleTerrain.FLAT)
 
     internal fun checkpoint() = EchoCheckpoint(armedTowerId, recording.toList())
 
-    internal fun restore(checkpoint: EchoCheckpoint) {
+    internal fun restore(checkpoint: EchoCheckpoint, sourceTowerId: Long? = null) {
         reset()
         armedTowerId = checkpoint.armedTowerId
         recording.addAll(checkpoint.impacts)
+        recordedTowerId = sourceTowerId
     }
 
     fun toggleTower(id: Long): Boolean {
@@ -44,6 +48,7 @@ internal class WaveEcho(private val terrain: BattleTerrain = BattleTerrain.FLAT)
         playbackDelay = delayTicks
         playback = recording
         recording = mutableListOf()
+        recordedTowerId = null
         cursor = 0
         recordingTowerId = armedTowerId
         armedTowerId = null
@@ -51,15 +56,17 @@ internal class WaveEcho(private val terrain: BattleTerrain = BattleTerrain.FLAT)
 
     fun record(tower: Tower, shot: Shot) {
         if (tower.id != recordingTowerId) return
+        recordedTowerId = tower.id
         recording.add(RecordedImpact(shot.tick - waveStartTick, tower.damage, shot.copy(hitEnemyIds = emptyList())))
     }
 
-    fun replay(tick: Long, enemies: List<Enemy>, shots: MutableList<Shot>): Int {
+    fun replay(tick: Long, enemies: List<Enemy>, shots: MutableList<Shot>, onShot: ((Shot) -> Unit)? = null): Int {
         var hits = 0
         val elapsed = tick - waveStartTick
         while (cursor < playback.size && playback[cursor].delay <= elapsed - playbackDelay) {
             val shot = playback[cursor++].resolve(tick, enemies)
             shots.add(shot)
+            onShot?.invoke(shot)
             hits += shot.hitEnemyIds.size
         }
         return hits
@@ -74,6 +81,7 @@ internal class WaveEcho(private val terrain: BattleTerrain = BattleTerrain.FLAT)
     fun reset() {
         finishWave()
         recording.clear()
+        recordedTowerId = null
         armedTowerId = null
         waveStartTick = 0L
     }

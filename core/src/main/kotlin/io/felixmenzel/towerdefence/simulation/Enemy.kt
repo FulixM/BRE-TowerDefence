@@ -20,7 +20,7 @@ class Enemy(
     private val marshalRelays: List<Enemy>? = null,
 ) {
     private val path = path.toList()
-    internal var onTowerDamage: ((TowerType, Double) -> Unit)? = null
+    internal var onTowerDamage: ((TowerType, Double, Double) -> Unit)? = null
 
     init {
         require(path.isNotEmpty()) { "Enemy path must contain at least one waypoint" }
@@ -144,7 +144,7 @@ class Enemy(
         // Only damage spent against the shield gains the bonus; overflow uses the normal rate.
         val healthBefore = health
         health = (health - (incoming - absorbed / shieldMultiplier)).coerceAtLeast(0.0)
-        if (source != null) onTowerDamage?.invoke(source, absorbed + (healthBefore - health))
+        if (source != null) onTowerDamage?.invoke(source, healthBefore - health, absorbed)
     }
 
     /** Slows never multiply; repeated shots refresh the strongest active slow. */
