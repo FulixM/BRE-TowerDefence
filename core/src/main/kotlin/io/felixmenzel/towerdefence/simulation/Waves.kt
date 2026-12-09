@@ -120,10 +120,12 @@ internal object Waves {
 
 
 enum class MissionMode(val title: String) {
-    CAMPAIGN("Campaign"), QUICK("Quick mission"), FRONTLINE("Shifting Front"), ENDLESS("Endless"), OPERATION("Operation"), EXPANSION("Expansion"), TRAINING("Training");
+    CAMPAIGN("Campaign"), QUICK("Quick mission"), FRONTLINE("Shifting Front"), ENDLESS("Endless"), OPERATION("Operation"), EXPANSION("Expansion"), TRAINING("Training"),
+    FACTION_REMIX("Faction Remix");
 
     fun waveCount(map: BattleMap): Int = when (this) {
         CAMPAIGN -> Waves.total
+        FACTION_REMIX -> FactionWaves.count
         ENDLESS -> EndlessWaves.WAVE_LIMIT
         OPERATION -> Operation.WAVES
         EXPANSION -> Expansion.WAVES
@@ -132,9 +134,11 @@ enum class MissionMode(val title: String) {
         FRONTLINE -> if (map == BattleMap.CONFLUENCE) 6 else 8
     }
 
+    internal val hasRemixPicker get() = this == CAMPAIGN || this == FACTION_REMIX
+
     internal val supportsElevation: Boolean get() = this != QUICK && this != EXPANSION
 
-    fun startingGold(difficulty: Difficulty): Int = if (this == CAMPAIGN) difficulty.startingGold else 330
+    fun startingGold(difficulty: Difficulty): Int = if (hasRemixPicker) difficulty.startingGold else 330
 
     internal fun plan(map: BattleMap, wave: Int, seed: Int?): WavePlan {
         if (this == QUICK) return quickWaves[wave - 1].plan
@@ -142,6 +146,7 @@ enum class MissionMode(val title: String) {
         if (this == OPERATION) return Operation.plan(map, wave)
         if (this == EXPANSION) return Expansion.plan(wave)
         if (this == TRAINING) return Training.plan(map, wave)
+        if (this == FACTION_REMIX) return FactionWaves.plan(checkNotNull(seed), wave)
         if (this == CAMPAIGN && seed == null) Training.opening(map, wave)?.let { return it }
         val plan = Waves.plan(wave, seed, map.takeIf { this == CAMPAIGN })
         // Interleave the rear guard so both routes are active before the main column passes.
@@ -158,6 +163,7 @@ enum class MissionMode(val title: String) {
             FRONTLINE -> if (frontlineSwitch(map, wave)) "Front shift" else Waves.name(wave)
             CAMPAIGN -> (if (seed == null) Training.name(map, wave) else null) ?: Waves.name(wave, map)
             TRAINING -> Training.name(map, wave)
+            FACTION_REMIX -> seed?.let { FactionWaves.faction(it).title }
             ENDLESS -> if (wave % 5 == 0) "Command assault" else null
             EXPANSION -> if (wave == Expansion.WAVES) "Frontier assault" else null
             OPERATION -> if (map == Operation.finale && wave == Operation.WAVES) "Basin commander" else null
@@ -173,6 +179,7 @@ enum class MissionMode(val title: String) {
     internal fun supports(map: BattleMap, seed: Int?): Boolean =
         when (this) {
             CAMPAIGN -> map in BattleMap.campaignMaps
+            FACTION_REMIX -> map == FactionWaves.map && seed != null && seed in RemixChallenge.SEED_RANGE
             ENDLESS -> seed == null && map in BattleMap.campaignMaps
             OPERATION -> seed == null && Operation.supports(map)
             EXPANSION -> seed == null && map == BattleMap.CORRIDOR

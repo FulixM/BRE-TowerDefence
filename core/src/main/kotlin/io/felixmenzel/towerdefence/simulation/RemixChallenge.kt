@@ -8,13 +8,18 @@ data class RemixChallenge(
     val seed: Int,
     val elevatedTerrain: Boolean = true,
     val gridPlacement: Boolean = elevatedTerrain,
+    val factionRules: Boolean = false,
 ) {
     init {
         require(seed in SEED_RANGE && (!gridPlacement || elevatedTerrain) && map in BattleMap.campaignMaps)
+        require(!factionRules || map == FactionWaves.map && gridPlacement)
     }
+
+    val faction: EnemyFaction? = if (factionRules) FactionWaves.faction(seed) else null
 
     val code: String get() {
         val rules = when {
+            factionRules -> 4
             gridPlacement -> 3
             elevatedTerrain -> 2
             else -> 1
@@ -29,11 +34,14 @@ data class RemixChallenge(
             val normalized = code.trim()
             if (normalized.length != 15) return null
             val parts = normalized.uppercase(Locale.ROOT).split('-')
-            if (parts.size != 4 || parts[0] !in setOf("BRE1", "BRE2", "BRE3") || parts[3].length != 6) return null
+            if (parts.size != 4 || parts[0] !in setOf("BRE1", "BRE2", "BRE3", "BRE4") || parts[3].length != 6) return null
             val map = BattleMap.campaignMaps.firstOrNull { it.code == parts[1] } ?: return null
             val difficulty = Difficulty.entries.firstOrNull { it.code == parts[2] } ?: return null
             val seed = parts[3].toIntOrNull()?.takeIf { it in SEED_RANGE } ?: return null
-            return RemixChallenge(map, difficulty, seed, parts[0] != "BRE1", parts[0] == "BRE3")
+            val factionRules = parts[0] == "BRE4"
+            if (factionRules && map != FactionWaves.map) return null
+            return RemixChallenge(map, difficulty, seed, parts[0] != "BRE1",
+                parts[0] == "BRE3" || factionRules, factionRules)
         }
     }
 }
@@ -57,7 +65,8 @@ class RemixRecords(
     private val load: (String) -> String = { "" },
     private val save: (String, String) -> Unit = { _, _ -> },
 ) {
-    internal fun best(challenge: RemixChallenge): RemixScore? = best(challenge.code)
+    internal fun best(challenge: RemixChallenge): RemixScore? =
+        RemixScore.decode(load(challenge.code), if (challenge.factionRules) FactionWaves.count else Waves.total)
 
     internal fun quickBest(difficulty: Difficulty): RemixScore? = best(quickKey(difficulty, gridPlacement = true))
 
@@ -89,7 +98,11 @@ class RemixRecords(
         }
         if (game.isEndless && cleared == 0) return null
         val score = RemixScore(cleared, game.lives, game.kills)
-        val previous = if (game.isEndless) endlessBest(game.battleMap, game.difficulty) else best(key)
+        val previous = when {
+            game.isEndless -> endlessBest(game.battleMap, game.difficulty)
+            game.challenge != null -> best(game.challenge)
+            else -> best(key)
+        }
         if (previous != null && score <= previous) return null
         return key to score.encode()
     }

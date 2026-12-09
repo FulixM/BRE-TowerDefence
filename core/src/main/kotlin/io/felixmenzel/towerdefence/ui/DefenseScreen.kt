@@ -18,6 +18,7 @@ import io.felixmenzel.towerdefence.simulation.ExpansionTile
 import io.felixmenzel.towerdefence.simulation.FieldProfile
 import io.felixmenzel.towerdefence.simulation.Training
 import io.felixmenzel.towerdefence.simulation.FixedStepLoop
+import io.felixmenzel.towerdefence.simulation.FactionWaves
 import io.felixmenzel.towerdefence.simulation.GameSimulation
 import io.felixmenzel.towerdefence.simulation.GameState
 import io.felixmenzel.towerdefence.simulation.MissionSaves
@@ -55,6 +56,8 @@ class DefenseScreen(
     private val persistResearch: (ResearchProgress) -> Unit = {},
     private val persistResult: ((Int, Pair<String, String>?, Boolean, ResearchProgress, Int?) -> Unit)? = null,
     private val developerMode: Boolean = false,
+    private var confluenceMedal: Boolean = false,
+    private val persistConfluenceMedal: () -> Unit = {},
 ) : KtxScreen {
     private val camera = OrthographicCamera()
     private val viewport = FitViewport(WIDTH, HEIGHT, camera)
@@ -286,6 +289,7 @@ class DefenseScreen(
         checkpointError = false
         loop.reset()
         if (!simulation.awaitingOperationAdvance) notify("Defence restored before wave ${simulation.wave + 1}.")
+        if (simulation.confluenceMedalEarned && !confluenceMedal) saveCheckpoint(force = true)
     }
 
     private fun discardSave() {
@@ -307,6 +311,11 @@ class DefenseScreen(
             saves.save(checkpoint)
             hasCheckpoint = true
             if (simulation.isEndless) records.submit(simulation)
+            if (simulation.confluenceMedalEarned && !confluenceMedal) {
+                persistConfluenceMedal()
+                confluenceMedal = true
+                notify("Confluence medal earned. Review the manoeuvre in the wave report [L].")
+            }
             checkpointError = false
         } catch (failure: RuntimeException) {
             Gdx.app.error("Mission", "Unable to save the defence", failure)
@@ -575,7 +584,30 @@ class DefenseScreen(
         return if (next == pendingSeed) 100000 + (next - 99999) % 900000 else next
     }
 
-    private fun pendingChallenge() = pendingSeed?.let { RemixChallenge(pendingMap, pendingDifficulty, it, pendingElevatedTerrain, pendingGridPlacement) }
+    private fun pendingChallenge() = pendingSeed?.let {
+        RemixChallenge(pendingMap, pendingDifficulty, it, pendingElevatedTerrain, pendingGridPlacement,
+            pendingMode == MissionMode.FACTION_REMIX)
+    }
+
+    private fun selectMissionMap(map: BattleMap) {
+        if (pendingMode.hasRemixPicker && pendingSeed != null && pendingMap != map) {
+            pendingMode = if (map == FactionWaves.map) MissionMode.FACTION_REMIX else MissionMode.CAMPAIGN
+            if (pendingMode == MissionMode.FACTION_REMIX) {
+                pendingElevatedTerrain = true
+                pendingGridPlacement = true
+            }
+        }
+        if (pendingMode.supports(map, pendingSeed)) pendingMap = map
+    }
+
+    private fun toggleRemix() {
+        if (!pendingMode.hasRemixPicker) return
+        val wasSeeded = pendingSeed != null
+        pendingSeed = if (wasSeeded) null else newSeed()
+        pendingMode = if (!wasSeeded && pendingMap == FactionWaves.map) MissionMode.FACTION_REMIX else MissionMode.CAMPAIGN
+        pendingElevatedTerrain = true
+        pendingGridPlacement = true
+    }
 
     private fun copyChallenge() {
         val challenge = pendingChallenge() ?: return
@@ -591,7 +623,7 @@ class DefenseScreen(
             setupError = true
             return
         }
-        pendingMode = MissionMode.CAMPAIGN
+        pendingMode = if (challenge.factionRules) MissionMode.FACTION_REMIX else MissionMode.CAMPAIGN
         pendingMap = challenge.map
         pendingMapPage = campaignMapPage(pendingMap)
         pendingDifficulty = challenge.difficulty
@@ -958,18 +990,13 @@ class DefenseScreen(
                     else -> pendingChallenge()?.let(records::best)
                 },
                 setupFeedback, setupError,
-                selectMap = { if (pendingMode.supports(it, pendingSeed)) pendingMap = it },
+                faction = pendingChallenge()?.faction,
+                selectMap = ::selectMissionMap,
                 selectMapPage = { pendingMapPage = it },
                 selectDifficulty = { pendingDifficulty = it },
-                toggleRemix = {
-                    if (pendingMode == MissionMode.CAMPAIGN) {
-                        pendingSeed = if (pendingSeed == null) newSeed() else null
-                        pendingElevatedTerrain = true
-                        pendingGridPlacement = true
-                    }
-                },
+                toggleRemix = ::toggleRemix,
                 reroll = {
-                    if (pendingMode == MissionMode.CAMPAIGN) {
+                    if (pendingMode.hasRemixPicker) {
                         pendingSeed = newSeed()
                         pendingElevatedTerrain = true
                         pendingGridPlacement = true
@@ -980,6 +1007,7 @@ class DefenseScreen(
                 toggleEndless = ::toggleEndless,
                 toggleOperation = ::toggleOperation,
                 toggleExpansion = ::toggleExpansion,
+                confluenceMedal = confluenceMedal,
                 nextTraining = profile.trainingCleared?.takeIf { it < Training.maps.size },
                 toggleTraining = ::toggleTraining,
                 cycleModule = ::cycleModule,
@@ -1150,7 +1178,7 @@ class DefenseScreen(
         else if (saved.mode == MissionMode.EXPANSION) " / Expansion"
         else if (saved.mode == MissionMode.ENDLESS) " / Endless"
         else if (saved.mode == MissionMode.FRONTLINE) " / Shifting Front"
-        else saved.challenge?.let { " / Remix ${it.seed}" }.orEmpty()
+        else saved.challenge?.let { " / ${it.faction?.title ?: "Remix"} ${it.seed}" }.orEmpty()
         text("${mapTitle(saved.battleMap, saved.mode)} / ${saved.difficulty.title}$mode", 182f, 421f, 1f, MUTED, 636f)
         val progress = if (saved.awaitingOperationAdvance) "Stage secured / choose the next battlefield"
             else if (saved.needsExpansion) "Sector choice pending / wave ${saved.wave + 1}"

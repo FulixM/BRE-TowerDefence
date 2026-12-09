@@ -21,6 +21,7 @@ class GameSimulation(
     init {
         require(mode.supports(battleMap, seed) && (!elevatedTerrain || mode.supportsElevation))
         require(seed == null || !gridPlacement || elevatedTerrain)
+        require(mode != MissionMode.FACTION_REMIX || gridPlacement)
         require(if (mode == MissionMode.OPERATION) Operation.validStage(battleMap, operationRoute)
             else operationRoute == null)
         require(!initialOperationReserve || operationRoute != null)
@@ -67,8 +68,9 @@ class GameSimulation(
     }
     val inactivePath: List<Waypoint>? get() = if (useUpperRoute) battleMap.path else battleMap.alternatePath
     val challenge: RemixChallenge? = seed?.takeIf { it in RemixChallenge.SEED_RANGE }?.let {
-        RemixChallenge(battleMap, difficulty, it, elevatedTerrain, gridPlacement)
+        RemixChallenge(battleMap, difficulty, it, elevatedTerrain, gridPlacement, mode == MissionMode.FACTION_REMIX)
     }
+    val enemyFaction: EnemyFaction? get() = challenge?.faction
     private val mutableEnemies = mutableListOf<Enemy>()
     private val mutableTowers = mutableListOf<Tower>()
     private val mutableShots = mutableListOf<Shot>()
@@ -172,16 +174,51 @@ class GameSimulation(
         get() = (mode == MissionMode.FRONTLINE || operationReserveAvailable && operationRoute == OperationRoute.SALT) &&
             state == GameState.PREPARING && wave > 0 && !towerMoved
 
+    val hasConfluenceObjective get() = battleMap == BattleMap.CONFLUENCE && mode == MissionMode.FRONTLINE
+    var confluenceMedalEarned = false
+        private set
+    private var confluenceTowerId: Long? = null
+    private var confluenceMainHit = false
+    private var confluenceRearHit = false
+
+    private fun observeConfluenceHit(shot: Shot) {
+        if (wave != 4 || confluenceTowerId == null) return
+        val alreadyHit = if (shot.isEcho) confluenceRearHit else confluenceMainHit
+        if (alreadyHit) return
+        val firstId = nextEnemyId - spawnedThisWave
+        val rearGuard = planAt(wave).rearGuardSlots
+        val hit = mutableEnemies.any { enemy ->
+            enemy.id in shot.hitEnemyIds && enemy.x < CONFLUENCE_MERGE_X &&
+                ((enemy.id - firstId).toInt() in rearGuard) == shot.isEcho
+        }
+        if (hit && shot.isEcho) confluenceRearHit = true
+        if (hit && !shot.isEcho) confluenceMainHit = true
+    }
+
     private val damageWave = mutableMapOf<TowerType, Double>()
     private val damageRun = mutableMapOf<TowerType, Double>()
+    private val healthWave = mutableMapOf<TowerType, Double>()
+    private val healthRun = mutableMapOf<TowerType, Double>()
+    private val shieldWave = mutableMapOf<TowerType, Double>()
+    private val shieldRun = mutableMapOf<TowerType, Double>()
 
     internal fun damageByTowerType(wholeRun: Boolean): Map<TowerType, Double> =
         Collections.unmodifiableMap(if (wholeRun) damageRun else damageWave)
 
-    private fun recordDamage(source: TowerType, amount: Double) {
-        if (amount <= 0.0) return
-        damageWave[source] = (damageWave[source] ?: 0.0) + amount
-        damageRun[source] = (damageRun[source] ?: 0.0) + amount
+    internal fun damageParts(type: TowerType, wholeRun: Boolean): Pair<Double, Double> =
+        ((if (wholeRun) healthRun else healthWave)[type] ?: 0.0) to
+            ((if (wholeRun) shieldRun else shieldWave)[type] ?: 0.0)
+
+    private fun recordDamage(source: TowerType, health: Double, shield: Double) {
+        fun add(totals: MutableMap<TowerType, Double>, damage: Double) {
+            if (damage > 0) totals[source] = (totals[source] ?: 0.0) + damage
+        }
+        add(damageWave, health + shield)
+        add(damageRun, health + shield)
+        add(healthWave, health)
+        add(healthRun, health)
+        add(shieldWave, shield)
+        add(shieldRun, shield)
     }
 
     private val onTowerDamage = ::recordDamage
@@ -227,8 +264,10 @@ class GameSimulation(
             val shot = tower.update(tick, mutableEnemies) ?: continue
             mutableShots.add(shot)
             echo.record(tower, shot)
+            if (tower.id == confluenceTowerId) observeConfluenceHit(shot)
         }
-        waveEchoHits += echo.replay(tick, mutableEnemies, mutableShots)
+        val onEchoShot = if (wave == 4 && confluenceTowerId != null) ::observeConfluenceHit else null
+        waveEchoHits += echo.replay(tick, mutableEnemies, mutableShots, onEchoShot)
         collectDefeatedEnemies()
         if (remainingToSpawn == 0 && mutableEnemies.isEmpty()) {
             gold += waveReward
@@ -239,6 +278,10 @@ class GameSimulation(
     }
 
     private fun recordWave(cleared: Boolean) {
+        if (wave == 4 && cleared) {
+            confluenceMedalEarned = confluenceMainHit && confluenceRearHit
+            confluenceTowerId = null
+        }
         if (isEndless && mutableWaveReports.size == TOTAL_WAVES) mutableWaveReports.removeAt(0)
         mutableWaveReports += WaveReport(wave, waveLeaks, waveEchoHits, eliteActive, cleared)
     }
@@ -262,6 +305,8 @@ class GameSimulation(
         waveLeaks = 0
         waveEchoHits = 0
         damageWave.clear()
+        healthWave.clear()
+        shieldWave.clear()
         echo.startWave(tick, if (echoDelayed) ECHO_DELAY_TICKS else 0L)
         if (echoDelayed) {
             echoDelaySpent = true
@@ -297,6 +342,7 @@ class GameSimulation(
         val tower = mutableTowers[index]
         val saved = tower.checkpoint().copy(x = position.x, y = position.y)
         mutableTowers[index] = createTower(tower.type, position.x, position.y, id).also { it.restore(saved) }
+        if (hasConfluenceObjective && wave == 3 && id == echo.recordedTowerId) confluenceTowerId = id
         towerMoved = true
         if (operationStage > 0) operationReserveAvailable = false
         invalidateBuildUndo(id)
@@ -452,6 +498,8 @@ class GameSimulation(
             mutableTowers.map(Tower::checkpoint), echo.checkpoint(), waveReports.toList(), mode, railModule, research, elevatedTerrain, gridPlacement,
             lastBuildUndoable, towerMoved, echoDelaySpent, echoDelayed, damageWave.toMap(), damageRun.toMap(),
             operationRoute, operationReserveAvailable, expansionTiles.toList(), trainingCleared,
+            healthWave.toMap(), healthRun.toMap(), shieldWave.toMap(), shieldRun.toMap(),
+            echo.recordedTowerId.takeIf { hasConfluenceObjective }, confluenceTowerId, confluenceMedalEarned,
         )
     }
 
@@ -479,7 +527,15 @@ class GameSimulation(
         echoDelaySpent = false
         echoDelayed = false
         damageWave.clear()
+        healthWave.clear()
+        shieldWave.clear()
         damageRun.clear()
+        healthRun.clear()
+        shieldRun.clear()
+        confluenceTowerId = null
+        confluenceMainHit = false
+        confluenceRearHit = false
+        confluenceMedalEarned = false
         bossBreached = false
         kills = 0
         leakedEnemies = 0
@@ -551,8 +607,9 @@ class GameSimulation(
             25 + wave * 5 + if (elite) ELITE_REWARD else 0
 
         internal fun restore(save: MissionCheckpoint): GameSimulation? {
-            if (!save.hasValidTraining() || !save.hasValidExpansion() || !save.hasValidOperation() || !save.hasValidFrontlineAndDamage() || !save.mode.supports(save.map, save.seed) || save.elevatedTerrain && !save.mode.supportsElevation ||
-                save.seed != null && save.gridPlacement && !save.elevatedTerrain || !save.hasValidWave() || save.tick !in 0..Long.MAX_VALUE / 2 ||
+            if (!save.hasValidDamageSplitAndMedal() || !save.hasValidTraining() || !save.hasValidExpansion() || !save.hasValidOperation() || !save.hasValidFrontlineAndDamage() || !save.mode.supports(save.map, save.seed) || save.elevatedTerrain && !save.mode.supportsElevation ||
+                save.seed != null && save.gridPlacement && !save.elevatedTerrain ||
+                save.mode == MissionMode.FACTION_REMIX && !save.gridPlacement || !save.hasValidWave() || save.tick !in 0..Long.MAX_VALUE / 2 ||
                 save.gold < 0 || save.lives !in 1..save.difficulty.startingLives ||
                 save.leaked != save.difficulty.startingLives - save.lives || save.kills < 0 || save.fieldRank < 1 ||
                 save.useUpperRoute && save.map.alternatePath == null || save.eliteOffered && (save.mode != MissionMode.CAMPAIGN || save.wave + 1 != ELITE_WAVE)
@@ -607,10 +664,16 @@ class GameSimulation(
             game.echoDelayed = save.echoDelayed
             game.damageWave.putAll(save.damageWave)
             game.damageRun.putAll(save.damageRun)
+            game.healthWave.putAll(save.healthWave)
+            game.healthRun.putAll(save.healthRun)
+            game.shieldWave.putAll(save.shieldWave)
+            game.shieldRun.putAll(save.shieldRun)
+            game.confluenceTowerId = save.confluenceTowerId
+            game.confluenceMedalEarned = save.confluenceMedalEarned
             game.eliteOffered = save.eliteOffered
             game.eliteActive = save.reports.lastOrNull()?.elite == true
             game.mutableWaveReports.addAll(save.reports)
-            game.echo.restore(save.echo)
+            game.echo.restore(save.echo, save.echoSourceId)
             return game
         }
 

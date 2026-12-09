@@ -22,6 +22,7 @@ import io.felixmenzel.towerdefence.simulation.BattleMap
 import io.felixmenzel.towerdefence.simulation.Bastion
 import io.felixmenzel.towerdefence.simulation.Marshal
 import io.felixmenzel.towerdefence.simulation.Enemy
+import io.felixmenzel.towerdefence.simulation.EnemyFaction
 import io.felixmenzel.towerdefence.simulation.EnemyType
 import io.felixmenzel.towerdefence.simulation.Expansion
 import io.felixmenzel.towerdefence.simulation.GameSimulation
@@ -560,7 +561,11 @@ class WorldRenderer(private val fonts: ScreenFonts) : Disposable {
         } else if (enemy.isCommander) COMMAND_LINK else when (enemy.type) {
             EnemyType.ARMORED -> ORANGE
             EnemyType.FAST -> MAGENTA
-            EnemyType.NORMAL -> CORAL
+            EnemyType.NORMAL -> when (simulation.enemyFaction) {
+                EnemyFaction.MECH_COLUMN -> MECH_CHASSIS
+                EnemyFaction.SCRAP_ORCS -> ORC_PLATING
+                null -> CORAL
+            }
             EnemyType.PLATED -> PLATE_COLOR
             EnemyType.SHIELDED -> SHIELD
             EnemyType.VANGUARD -> ARMOR
@@ -583,10 +588,24 @@ class WorldRenderer(private val fonts: ScreenFonts) : Disposable {
                 } else shapes.rect(x - 4f, y - 4f, 8f, 8f)
             }
             EnemyType.FAST -> drawRunner(x, y, enemy, simulation)
-            EnemyType.NORMAL -> {
-                diamond(x, y, radius)
-                shapes.color = PANEL
-                diamond(x, y, 4f)
+            EnemyType.NORMAL -> when (simulation.enemyFaction) {
+                EnemyFaction.MECH_COLUMN -> {
+                    shapes.rect(x - 10f, y - 7f, 20f, 14f)
+                    shapes.rect(x - 7f, y - 10f, 14f, 20f)
+                    shapes.color = PANEL
+                    shapes.rect(x - 5f, y - 2f, 10f, 4f)
+                }
+                EnemyFaction.SCRAP_ORCS -> {
+                    diamond(x, y, radius)
+                    shapes.triangle(x - 11f, y - 6f, x - 5f, y + 4f, x + 3f, y - 7f)
+                    shapes.color = PANEL
+                    shapes.rectLine(x - 4f, y - 3f, x + 4f, y + 3f, 2f)
+                }
+                null -> {
+                    diamond(x, y, radius)
+                    shapes.color = PANEL
+                    diamond(x, y, 4f)
+                }
             }
             EnemyType.PLATED -> {
                 shapes.rect(x - 10f, y - 10f, 20f, 20f)
@@ -1043,6 +1062,8 @@ class WorldRenderer(private val fonts: ScreenFonts) : Disposable {
         val SHADOW = Color(0.005f, 0.009f, 0.02f, 0.75f)
         val CYAN = Color.valueOf("59d8ea")
         val ORANGE = Color.valueOf("ffba6b")
+        private val MECH_CHASSIS = Color.valueOf("a5b7cd")
+        private val ORC_PLATING = Color.valueOf("b8c677")
         val UPGRADE_COVERAGE = Color.valueOf("ffd278")
         val ICE = Color.valueOf("a8bfff")
         val CORAL = Color.valueOf("ff7d83")
