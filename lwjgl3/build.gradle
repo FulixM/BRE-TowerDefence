@@ -224,6 +224,10 @@ sourceSets {
   }
 }
 
+tasks.named('run', JavaExec) {
+  systemProperty 'bre.dev', providers.gradleProperty('breDev').isPresent()
+}
+
 // Exercises the real OpenGL renderer and input path; requires a display (or xvfb-run).
 tasks.register('smokeTest', JavaExec) {
   group = 'verification'

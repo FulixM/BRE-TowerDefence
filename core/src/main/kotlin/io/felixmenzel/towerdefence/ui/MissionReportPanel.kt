@@ -1,6 +1,7 @@
 package io.felixmenzel.towerdefence.ui
 
 import com.badlogic.gdx.graphics.Color
+import io.felixmenzel.towerdefence.simulation.GameSimulation
 import io.felixmenzel.towerdefence.simulation.WaveReport
 import io.felixmenzel.towerdefence.ui.HudPalette.BACKGROUND
 import io.felixmenzel.towerdefence.ui.HudPalette.BORDER
@@ -13,20 +14,30 @@ import io.felixmenzel.towerdefence.ui.HudPalette.PANEL
 import io.felixmenzel.towerdefence.ui.HudPalette.RED
 import io.felixmenzel.towerdefence.ui.HudPalette.WHITE
 
-internal fun HudCanvas.drawWaveReport(reports: List<WaveReport>, totalWaves: Int, close: () -> Unit) {
-    val cleared = reports.count { it.cleared }
+internal fun HudCanvas.drawWaveReport(game: GameSimulation, close: () -> Unit) {
+    val reports = game.waveReports
+    val totalWaves = game.totalWaves
     rect(140f, 110f, 720f, 478f, OVERLAY)
     rect(140f, 584f, 720f, 4f, CYAN)
     text("MISSION REPORT", 182f, 558f, 1.65f, WHITE)
+    if (game.hasConfluenceObjective && game.wave >= 4) {
+        val label = if (game.confluenceMedalEarned) "Split Defence / Medal earned" else "Split Defence / Objective open"
+        text(label, 520f, 554f, 0.75f, if (game.confluenceMedalEarned) GOLD else MUTED)
+    }
 
-    reportTotal(182f, "WAVES CLEARED", "$cleared / $totalWaves", CYAN)
-    reportTotal(398f, "TOTAL LEAKS", reports.sumOf { it.leaked }.toString(), RED)
-    reportTotal(614f, "TOTAL ECHO HITS", reports.sumOf { it.echoHits }.toString(), ECHO)
+    val cleared = if (game.isEndless) game.clearedWaves.toString() else "${game.clearedWaves} / $totalWaves"
+    reportTotal(182f, "WAVES CLEARED", cleared, CYAN)
+    val leaks = if (game.isEndless) game.leakedEnemies else reports.sumOf { it.leaked }
+    reportTotal(398f, "TOTAL LEAKS", leaks.toString(), RED)
+    reportTotal(614f, if (game.isEndless) "RECENT ECHO HITS" else "TOTAL ECHO HITS",
+        reports.sumOf { it.echoHits }.toString(), ECHO)
 
     val waveReports = reports.associateBy { it.wave }
-    val firstColumnSize = (totalWaves + 1) / 2
-    drawReportColumn(182f, 1..firstColumnSize, waveReports)
-    drawReportColumn(508f, (firstColumnSize + 1)..totalWaves, waveReports)
+    val first = if (game.isEndless) reports.firstOrNull()?.wave ?: 1 else 1
+    val last = if (game.isEndless) reports.lastOrNull()?.wave ?: 0 else totalWaves
+    val split = first + (last - first + 2) / 2
+    drawReportColumn(182f, first until split, waveReports)
+    drawReportColumn(508f, split..last, waveReports)
 
     button("Back", 371f, 131f, 258f, 40f, accent = CYAN, action = close)
 }

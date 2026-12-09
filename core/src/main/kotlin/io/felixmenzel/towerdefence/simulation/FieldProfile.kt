@@ -5,12 +5,27 @@ class FieldProfile(
     initialXp: Int = 0,
     relayHunterUnlocked: Boolean = false,
     research: ResearchProgress = ResearchProgress(),
+    trainingCleared: Int? = null,
     private val saveXp: (Int) -> Unit = {},
 ) {
     var relayHunterUnlocked: Boolean = relayHunterUnlocked
         private set
     var research = research
         private set
+    var trainingCleared = trainingCleared
+        private set
+
+    internal fun trainingAfterMission(game: GameSimulation): Int? {
+        val cleared = trainingCleared ?: return null
+        if (game.mode != MissionMode.TRAINING || game.state != GameState.WON ||
+            Training.maps.getOrNull(cleared) != game.battleMap) return cleared
+        return cleared + 1
+    }
+
+    internal fun applyTraining(cleared: Int?) {
+        trainingCleared = cleared
+    }
+
     var xp: Int = initialXp.coerceAtLeast(0)
         private set
     val rank: Int get() = xp / XP_PER_RANK + 1

@@ -33,6 +33,14 @@ class BattleTerrain private constructor(terraces: List<Terrace>) {
                     Terrace(333, 448, 72), Terrace(665, 352, 98))
                 BattleMap.CONFLUENCE -> listOf(Terrace(169, 184, 76), Terrace(169, 396, 76),
                     Terrace(423, 290, 70), Terrace(692, 304, 80))
+                BattleMap.EMBER_RIDGE -> listOf(Terrace(164, 302, 96), Terrace(428, 390, 96),
+                    Terrace(472, 214, 94), Terrace(604, 214, 90))
+                BattleMap.SALT_CAUSEWAY -> listOf(Terrace(120, 214, 85), Terrace(340, 126, 82),
+                    Terrace(516, 346, 96), Terrace(692, 214, 88))
+                BattleMap.GLASS_FORK -> listOf(Terrace(164, 214, 87), Terrace(428, 258, 105),
+                    Terrace(604, 346, 90), Terrace(780, 302, 84))
+                BattleMap.IRON_BASIN -> listOf(Terrace(120, 214, 97), Terrace(428, 126, 88),
+                    Terrace(384, 390, 88), Terrace(560, 278, 93), Terrace(824, 390, 83))
             }
             // Use a terrain-specific stream so generation cannot change the wave RNG.
             val random = seed?.let { Random(it.toLong() * 41L + map.code.single().code * 101L) }
