@@ -2,6 +2,8 @@ package io.felixmenzel.towerdefence.simulation
 
 import java.util.Collections
 
+internal enum class EnemyEvent { SPAWNED, DEFEATED, LEAKED }
+
 /** Pure Kotlin game rules. Rendering and input never own gold, health, or damage. */
 class GameSimulation(
     val battleMap: BattleMap = BattleMap.CORRIDOR,
@@ -119,6 +121,16 @@ class GameSimulation(
 
     private val onTowerDamage = ::recordDamage
 
+    val overdriveEnabled = mode == MissionMode.CAMPAIGN && seed == null
+    private var overdriveTarget: Long? = null
+    private var overdriveUntilTick = 0L
+    val canActivateOverdrive: Boolean
+        get() = overdriveEnabled && state == GameState.RUNNING && overdriveUntilTick == 0L
+    val overdriveTicksLeft: Long
+        get() = if (state == GameState.RUNNING && overdriveTarget != null) (overdriveUntilTick - tick).coerceAtLeast(0L) else 0L
+    val overdriveTowerId: Long?
+        get() = overdriveTarget.takeIf { state == GameState.RUNNING && tick < overdriveUntilTick }
+
     val lastBuildRefund: Int?
         get() = undoableTower?.type?.cost
 
@@ -128,17 +140,20 @@ class GameSimulation(
     private var nextSpawnTick = 0L
     internal val echo = WaveEcho(terrain)
 
-    fun update() {
+    fun update() = update(null)
+
+    internal fun update(onEnemyEvent: ((EnemyEvent, Enemy) -> Unit)?) {
         tick++
         mutableShots.removeAll { tick - it.tick > SHOT_LIFETIME_TICKS }
         if (state != GameState.RUNNING) return
 
         if (remainingToSpawn > 0 && tick >= nextSpawnTick) {
-            spawnEnemy()
+            val spawned = spawnEnemy()
+            onEnemyEvent?.invoke(EnemyEvent.SPAWNED, spawned)
             nextSpawnTick = tick + waves[wave - 1].intervals[spawnedThisWave - 1]
         }
         for (enemy in mutableEnemies) enemy.update(STEP_SECONDS)
-        collectDefeatedEnemies()
+        collectDefeatedEnemies(onEnemyEvent)
         // A leak is resolved before towers fire: reaching the exit is definitive.
         val escaped = mutableEnemies.count { it.isAlive && it.hasReachedGoal }
         if (escaped > 0) {
@@ -146,7 +161,11 @@ class GameSimulation(
             leakedEnemies += escaped
             waveLeaks += escaped
             lives = (lives - escaped).coerceAtLeast(0)
-            mutableEnemies.removeAll { it.isAlive && it.hasReachedGoal }
+            mutableEnemies.removeAll { enemy ->
+                val leaked = enemy.isAlive && enemy.hasReachedGoal
+                if (leaked) onEnemyEvent?.invoke(EnemyEvent.LEAKED, enemy)
+                leaked
+            }
         }
         if (lives == 0 || bossBreached) {
             recordWave(cleared = false)
@@ -156,13 +175,14 @@ class GameSimulation(
             echo.reset()
             return
         }
+        val boosted = overdriveTarget.takeIf { tick <= overdriveUntilTick }
         for (tower in mutableTowers) {
-            val shot = tower.update(tick, mutableEnemies) ?: continue
+            val shot = tower.update(tick, mutableEnemies, overdrive = tower.id == boosted) ?: continue
             mutableShots.add(shot)
             echo.record(tower, shot)
         }
         waveEchoHits += echo.replay(tick, mutableEnemies, mutableShots)
-        collectDefeatedEnemies()
+        collectDefeatedEnemies(onEnemyEvent)
         if (remainingToSpawn == 0 && mutableEnemies.isEmpty()) {
             gold += waveReward
             recordWave(cleared = true)
@@ -175,11 +195,12 @@ class GameSimulation(
         mutableWaveReports += WaveReport(wave, waveLeaks, waveEchoHits, eliteActive, cleared)
     }
 
-    private fun collectDefeatedEnemies() {
+    private fun collectDefeatedEnemies(onEnemyEvent: ((EnemyEvent, Enemy) -> Unit)?) {
         mutableEnemies.removeAll { enemy ->
             if (enemy.isAlive) return@removeAll false
             kills++
             gold += enemy.bounty
+            onEnemyEvent?.invoke(EnemyEvent.DEFEATED, enemy)
             true
         }
     }
@@ -187,6 +208,8 @@ class GameSimulation(
     fun startWave(): ActionResult {
         if (state != GameState.PREPARING) return ActionResult(false, "Finish the current wave first")
         lastBuildUndoable = false
+        overdriveTarget = null
+        overdriveUntilTick = 0L
         wave++
         eliteActive = eliteOffered
         eliteOffered = false
@@ -201,6 +224,16 @@ class GameSimulation(
         nextSpawnTick = tick + 1L
         state = GameState.RUNNING
         return ActionResult(true, "Wave $wave incoming")
+    }
+
+    fun activateOverdrive(towerId: Long): ActionResult {
+        if (!overdriveEnabled || state != GameState.RUNNING) return ActionResult(false, "Overdrive is available during Classic waves")
+        if (!canActivateOverdrive) return ActionResult(false, "Overdrive already used this wave")
+        val tower = mutableTowers.firstOrNull { it.id == towerId } ?: return ActionResult(false, "Select a tower for Overdrive")
+        overdriveTarget = towerId
+        overdriveUntilTick = tick + OVERDRIVE_SECONDS * UPS
+        tower.beginOverdrive(tick)
+        return ActionResult(true, "${tower.type.title} overdrive / ${OVERDRIVE_SECONDS}s at double fire rate", towerId)
     }
 
     fun toggleElite(): ActionResult {
@@ -303,6 +336,7 @@ class GameSimulation(
         invalidateBuildUndo(id)
         mutableTowers.remove(tower)
         echo.onTowerSold(id)
+        if (overdriveTarget == id) overdriveTarget = null
         return ActionResult(true, "Sold for ${tower.sellValue} gold")
     }
 
@@ -403,13 +437,15 @@ class GameSimulation(
         nextEnemyId = 1L
         nextTowerId = 1L
         lastBuildUndoable = false
+        overdriveTarget = null
+        overdriveUntilTick = 0L
         spawnedThisWave = 0
         nextSpawnTick = 0L
     }
 
     private fun canManageTowers() = state == GameState.PREPARING || state == GameState.RUNNING
 
-    private fun spawnEnemy() {
+    private fun spawnEnemy(): Enemy {
         val plan = waves[wave - 1]
         val type = plan.enemies[spawnedThisWave]
         val elite = eliteActive && spawnedThisWave < ELITE_COUNT
@@ -433,16 +469,19 @@ class GameSimulation(
         val relays = if (marshal) mutableEnemies.filter { it.isMarshalRelay } else null
         val speed = if (relay) EnemyType.ARMORED.baseSpeed else type.baseSpeed
         val route = if (hasRearGuard && spawnedThisWave >= plan.enemies.size - 2) checkNotNull(inactivePath) else path
-        mutableEnemies += Enemy(nextEnemyId++, route, speed, health, type,
+        val enemy = Enemy(nextEnemyId++, route, speed, health, type,
             isElite = elite, isBoss = boss || marshal, isCommander = isCommander, escortCommander = escortCommander,
             isMarshalRelay = relay, marshalRelays = relays).apply { onTowerDamage = this@GameSimulation.onTowerDamage }
+        mutableEnemies += enemy
         spawnedThisWave++
         remainingToSpawn--
+        return enemy
     }
 
     companion object {
         const val UPS = 60
         private const val ECHO_DELAY_TICKS = 3L * UPS
+        const val OVERDRIVE_SECONDS = 5
         const val STEP_SECONDS = 1.0 / UPS
         const val WORLD_WIDTH = 900.0
         const val WORLD_HEIGHT = 560.0
